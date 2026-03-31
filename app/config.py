@@ -1,0 +1,72 @@
+"""
+app/config.py
+
+Application settings loaded from environment variables / .env file.
+Uses pydantic-settings so every value is validated at startup.
+"""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # ── App ──────────────────────────────────────────────────────────────────
+    APP_ENV: Literal["development", "staging", "production", "test"] = "development"
+    DEBUG: bool = False
+
+    # ── Database ─────────────────────────────────────────────────────────────
+    DATABASE_URL: str = "postgresql+asyncpg://spinexr:spinexr@localhost:5432/spinexr"
+
+    # ── JWT ──────────────────────────────────────────────────────────────────
+    JWT_SECRET_KEY: str = "changeme"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # ── AWS / S3 ─────────────────────────────────────────────────────────────
+    AWS_ACCESS_KEY_ID: str = ""
+    AWS_SECRET_ACCESS_KEY: str = ""
+    AWS_REGION: str = "ap-southeast-1"
+    S3_BUCKET_NAME: str = "spinexr-dev"
+    S3_PRESIGN_EXPIRE_SECONDS: int = 900
+
+    # ── AI Service ───────────────────────────────────────────────────────────
+    AI_SERVICE_URL: str = "http://localhost:8001"
+    AI_SERVICE_TOKEN: str = ""
+    AI_INFERENCE_TIMEOUT_SECONDS: int = 90
+
+    # ── SMTP / Email ─────────────────────────────────────────────────────────
+    SMTP_HOST: str = "localhost"
+    SMTP_PORT: int = 1025
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    EMAIL_FROM: str = "noreply@spinexr.local"
+
+    # ── CORS ─────────────────────────────────────────────────────────────────
+    FRONTEND_URL: str = "http://localhost:3000"
+
+    # ── Rate Limiting ─────────────────────────────────────────────────────────
+    UPLOAD_RATE_LIMIT: str = "10/hour"
+    LOGIN_RATE_LIMIT: str = "10/15minute"
+
+    # ── Seeding ───────────────────────────────────────────────────────────────
+    # Set to true to insert sample users & cases on startup (dev only).
+    SEED_DATA: bool = False
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Cached settings instance – call this everywhere instead of Settings()."""
+    return Settings()
+
+
+settings = get_settings()

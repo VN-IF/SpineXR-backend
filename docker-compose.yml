@@ -1,0 +1,62 @@
+services:
+
+  # ── PostgreSQL 16 ─────────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: spinexr
+      POSTGRES_PASSWORD: spinexr
+      POSTGRES_DB: spinexr
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spinexr -d spinexr"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ── FastAPI backend ────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # Hot reload in development: mount source and override CMD.
+    volumes:
+      - .:/app
+    command: >
+      uvicorn app.main:app
+        --host 0.0.0.0
+        --port 8000
+        --reload
+        --reload-dir /app/app
+    environment:
+      APP_ENV: development
+      DEBUG: "true"
+      # Override DB URL to point at the 'db' service container.
+      DATABASE_URL: postgresql+asyncpg://spinexr:spinexr@db:5432/spinexr
+      # Set SEED_DATA=true in shell before running to load sample data.
+      # e.g.:  SEED_DATA=true docker compose up -d --build
+      SEED_DATA: ${SEED_DATA:-false}
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ── MailHog (local SMTP + web UI) ─────────────────────────────────────────
+  mailhog:
+    image: mailhog/mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # Web UI → http://localhost:8025
+
+volumes:
+  postgres_data:
