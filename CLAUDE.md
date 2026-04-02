@@ -58,3 +58,8 @@ Always check existing models before creating a migration to avoid duplicates.
   - See docstrings in `deps.py` and `core/security.py` for the implementation plan.
 
 ## Remember: Do not make any changes until you have 95% confidence in what you need to build. Ask me follow-up questions until you reach that confidence.
+
+## Maintaining This Guide
+- Update CLAUDE.md when architectural patterns, rules, or workflows change
+- Keep it in sync with the actual codebase structure and conventions
+- This is a living document for the team — it should evolve as the project evolves.
