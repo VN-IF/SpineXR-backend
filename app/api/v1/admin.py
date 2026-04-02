@@ -36,8 +36,25 @@ Dependencies to import:
     from app.schemas.user import UserOut, UserInviteRequest, UserUpdateRoleRequest, UserListResponse
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import require_admin
+from app.db.session import get_db
+from app.models.user import User
+from app.schemas.case import CaseListResponse
+from app.services import case_service
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 # TODO: implement endpoints (ticket BE-ADMIN)
+
+
+@router.get("/cases", response_model=CaseListResponse)
+async def admin_list_cases(
+    page: int = Query(1, ge=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    items, total = await case_service.list_cases(db, user=current_user, page=page)
+    return CaseListResponse(items=items, total=total, page=page, page_size=20)

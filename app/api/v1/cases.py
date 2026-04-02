@@ -33,8 +33,67 @@ Dependencies to import:
     from app.db.session import get_db
 """
 
-from fastapi import APIRouter
+import uuid
+
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_active_user
+from app.db.session import get_db
+from app.models.user import User
+from app.schemas.case import CaseCreate, CaseListResponse, CaseOut, CaseUpdateNotes
+from app.services import case_service
 
 router = APIRouter(prefix="/cases", tags=["cases"])
 
-# TODO: implement endpoints (ticket BE-CASES)
+
+@router.get("", response_model=CaseListResponse)
+async def list_cases(
+    page: int = Query(1, ge=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    items, total = await case_service.list_cases(db, user=current_user, page=page)
+    return CaseListResponse(items=items, total=total, page=page, page_size=20)
+
+
+@router.post("", response_model=CaseOut, status_code=status.HTTP_201_CREATED)
+async def create_case(
+    body: CaseCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    case = await case_service.create(db, owner=current_user, data=body)
+    return case
+
+
+@router.get("/{case_id}", response_model=CaseOut)
+async def get_case(
+    case_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    case = await case_service.get_or_404(db, case_id=case_id, user=current_user)
+    return case
+
+
+@router.patch("/{case_id}", response_model=CaseOut)
+async def update_case(
+    case_id: uuid.UUID,
+    body: CaseUpdateNotes,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    case = await case_service.get_or_404(db, case_id=case_id, user=current_user)
+    case = await case_service.update(db, case=case, data=body, user=current_user)
+    return case
+
+
+@router.delete("/{case_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_case(
+    case_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    case = await case_service.get_or_404(db, case_id=case_id, user=current_user)
+    await case_service.soft_delete(db, case=case, user=current_user)
