@@ -107,11 +107,19 @@ AWS, Modal, and JWT.
 
 ### 5. Start the Docker stack
 
+To start the stack with seed data (first time):
+
+```bash
+make dev-seed
+```
+
+If you already have seed data loaded, use:
+
 ```bash
 make dev
 ```
 
-This builds the Docker image and starts three containers:
+Both commands build the Docker image and start three containers:
 
 | Container | Purpose | Local URL |
 |-----------|---------|-----------|
@@ -157,6 +165,7 @@ waits for the database to be ready, and applies migrations in one shot.
 
 ```bash
 make dev              # start / rebuild stack
+make dev-seed         # start stack and populate with seed data
 make stop             # stop containers (volumes are kept)
 make logs             # tail logs from all services
 make shell            # open a shell inside the backend container
