@@ -31,6 +31,8 @@ async def list_cases(
     db: AsyncSession,
     *,
     user: User,
+    search: str | None = None,
+    status: str | None = None,
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[Case], int]:
@@ -43,6 +45,10 @@ async def list_cases(
     q = select(Case).where(Case.deleted_at.is_(None))
     if user.role != "admin":
         q = q.where(Case.created_by == user.id)
+    if search:
+        q = q.where(Case.patient_code.ilike(f"%{search}%"))
+    if status:
+        q = q.where(Case.status == status)
     total = await db.scalar(select(func.count()).select_from(q.subquery()))
     rows = await db.scalars(
         q.order_by(Case.created_at.desc())

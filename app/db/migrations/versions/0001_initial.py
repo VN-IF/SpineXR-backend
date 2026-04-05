@@ -99,6 +99,7 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_cases_created_by", "cases", ["created_by"])
+    op.create_index("ix_cases_patient_code", "cases", ["patient_code"], unique=True)
     op.create_index("ix_cases_status", "cases", ["status"])
     op.create_index("ix_cases_created_by_status", "cases", ["created_by", "status"])
     op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")

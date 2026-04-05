@@ -20,6 +20,7 @@ class CaseOut(BaseModel):
     created_by: uuid.UUID
     patient_code: str | None
     notes: str | None
+    status: str
     created_at: datetime
     updated_at: datetime
 
