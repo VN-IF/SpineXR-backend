@@ -61,7 +61,7 @@ _USERS: list[dict] = [
 ]
 
 _CASES: list[dict] = [
-    # dr.nguyen's cases
+    # dr.carter's cases
     {
         "id": uuid.UUID("00000000-0000-0000-0001-000000000001"),
         "created_by": uuid.UUID("00000000-0000-0000-0000-000000000011"),

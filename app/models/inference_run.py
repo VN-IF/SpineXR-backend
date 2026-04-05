@@ -27,7 +27,7 @@ class InferenceRun(Base):
         index=True,
     )
     status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="pending", index=True
+        String(20), nullable=False, default="running", index=True
     )
     result_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
