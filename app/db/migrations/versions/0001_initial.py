@@ -83,6 +83,7 @@ def upgrade() -> None:
         ),
         sa.Column("patient_code", sa.String(50), nullable=True),
         sa.Column("notes", sa.Text(), nullable=True),
+        sa.Column("status", sa.String(20), nullable=False, server_default="open"),
         sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "created_at",
@@ -98,6 +99,10 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_cases_created_by", "cases", ["created_by"])
+    op.create_index("ix_cases_status", "cases", ["status"])
+    op.create_index("ix_cases_created_by_status", "cases", ["created_by", "status"])
+    op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+    op.execute("CREATE INDEX ix_cases_patient_code_trgm ON cases USING gin (patient_code gin_trgm_ops)")
 
     # ── uploads ───────────────────────────────────────────────────────────────
     op.create_table(
@@ -114,7 +119,7 @@ def upgrade() -> None:
         sa.Column("filename", sa.String(255), nullable=False),
         sa.Column("file_type", sa.String(10), nullable=False),
         sa.Column(
-            "status", sa.String(20), nullable=False, server_default="uploaded"
+            "status", sa.String(20), nullable=False, server_default="pending"
         ),
         sa.Column(
             "uploaded_at",
@@ -137,7 +142,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column(
-            "status", sa.String(20), nullable=False, server_default="pending"
+            "status", sa.String(20), nullable=False, server_default="running"
         ),
         sa.Column("result_json", postgresql.JSONB(), nullable=True),
         sa.Column("error_message", sa.Text(), nullable=True),
@@ -188,6 +193,7 @@ def downgrade() -> None:
     op.drop_table("audit_logs")
     op.drop_table("inference_runs")
     op.drop_table("uploads")
+    op.execute("DROP INDEX IF EXISTS ix_cases_patient_code_trgm")
     op.drop_table("cases")
     op.drop_table("refresh_tokens")
     op.drop_table("users")
