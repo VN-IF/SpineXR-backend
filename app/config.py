@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # ── AWS / S3 ─────────────────────────────────────────────────────────────
     AWS_ACCESS_KEY_ID: str = ""
     AWS_SECRET_ACCESS_KEY: str = ""
-    AWS_REGION: str = "ap-southeast-1"
+    AWS_REGION: str = "eu-west-3"
     S3_BUCKET_NAME: str = "spinexr-dev"
     S3_PRESIGN_EXPIRE_SECONDS: int = 900
 
