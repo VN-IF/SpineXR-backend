@@ -53,35 +53,57 @@ def _validate_filename(filename: str) -> str:
             )
         return ext
     """
-    raise NotImplementedError
+    import os
+    ext = os.path.splitext(filename)[-1].lower()
+    if ext not in ALLOWED_FILE_TYPES:
+        raise bad_request(
+            f"File type '{ext}' is not allowed. Accepted: {list(ALLOWED_FILE_TYPES)}",
+            error_code="INVALID_FILE_TYPE",
+        )
+    return ext
 
 
 async def presign(
+    db: AsyncSession,
     *,
     case: Case,
+    user: User,
     filename: str,
-    content_type: str,
+    file_type: str,
 ) -> dict:
     """
-    Generate a presigned POST form for direct browser-to-S3 upload.
+    Validate the file type, create an Upload row with status=pending, generate
+    a presigned POST form for direct browser-to-S3 upload, and return the
+    upload metadata.
 
-    Returns the dict from storage.generate_presigned_put() which contains
-    'url' and 'fields' keys that the frontend will POST to directly.
-
-    Note: this function does NOT write to the database. The Upload row is
-    created in confirm() after the client confirms the file was uploaded.
-
-    TODO (BE-UPLOADS):
-        _validate_filename(filename)
-        upload_id = uuid.uuid4()
-        s3_key = storage.build_upload_s3_key(case.id, upload_id, filename)
-        presigned = storage.generate_presigned_put(
-            s3_key, content_type, max_bytes=MAX_BYTES
-        )
-        # Return upload_id to the client so it can pass it back in /confirm.
-        return {"upload_id": upload_id, "s3_key": s3_key, **presigned}
+    Returns upload_id, presigned_url, fields, s3_key, expires_in.
     """
-    raise NotImplementedError
+    ext = _validate_filename(filename)
+    content_type = ALLOWED_FILE_TYPES[ext]
+    upload_id = uuid.uuid4()
+    s3_key = storage.build_upload_s3_key(case.id, upload_id, filename)
+    presigned = storage.generate_presigned_put(s3_key, content_type, max_bytes=MAX_BYTES)
+
+    upload = Upload(
+        id=upload_id,
+        case_id=case.id,
+        s3_key=s3_key,
+        filename=filename,
+        file_type=file_type,
+        status="pending",
+    )
+    db.add(upload)
+    await db.flush()
+    await audit_log(db, ACTION_UPLOAD_CREATE, user_id=user.id, resource_id=upload.id)
+
+    from app.config import settings
+    return {
+        "upload_id": upload_id,
+        "presigned_url": presigned["url"],
+        "fields": presigned["fields"],
+        "s3_key": s3_key,
+        "expires_in": settings.S3_PRESIGN_EXPIRE_SECONDS,
+    }
 
 
 async def confirm(

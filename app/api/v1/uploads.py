@@ -43,8 +43,40 @@ Dependencies to import:
     from app.core.storage      import generate_presigned_get
 """
 
-from fastapi import APIRouter
+import uuid
+
+from fastapi import APIRouter, Depends, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_active_user
+from app.core.ratelimit import limiter, UPLOAD_LIMIT
+from app.db.session import get_db
+from app.models.user import User
+from app.schemas.upload import PresignRequest, PresignResponse
+from app.services import case_service, upload_service
 
 router = APIRouter(prefix="/cases", tags=["uploads"])
 
-# TODO: implement endpoints (ticket BE-UPLOADS)
+
+@router.post(
+    "/{case_id}/uploads/presign",
+    response_model=PresignResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit(UPLOAD_LIMIT)
+async def presign_upload(
+    request: Request,
+    case_id: uuid.UUID,
+    body: PresignRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    case = await case_service.get_or_404(db, case_id=case_id, user=current_user)
+    result = await upload_service.presign(
+        db,
+        case=case,
+        user=current_user,
+        filename=body.filename,
+        file_type=body.file_type,
+    )
+    return result
