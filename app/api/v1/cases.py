@@ -49,11 +49,15 @@ router = APIRouter(prefix="/cases", tags=["cases"])
 
 @router.get("", response_model=CaseListResponse)
 async def list_cases(
+    search: str | None = Query(None, max_length=50),
+    status: str | None = Query(None, pattern="^(open|completed)$"),
     page: int = Query(1, ge=1),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    items, total = await case_service.list_cases(db, user=current_user, page=page)
+    items, total = await case_service.list_cases(
+        db, user=current_user, search=search, status=status, page=page
+    )
     return CaseListResponse(items=items, total=total, page=page, page_size=20)
 
 

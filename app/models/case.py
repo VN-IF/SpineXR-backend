@@ -27,7 +27,7 @@ class Case(Base):
         nullable=False,
         index=True,
     )
-    patient_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    patient_code: Mapped[str | None] = mapped_column(String(50), nullable=True, unique=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="open", index=True)
     deleted_at: Mapped[datetime | None] = mapped_column(
