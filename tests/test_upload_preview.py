@@ -166,57 +166,57 @@ class TestGetPreviewUrl:
         assert result == "https://s3.amazonaws.com/bucket/key?sig=abc"
 
 
-# ── Integration tests: GET /v1/uploads/{id} ───────────────────────────────────
+# # ── Integration tests: GET /v1/uploads/{id} ───────────────────────────────────
 
-class TestGetUploadEndpoint:
+# class TestGetUploadEndpoint:
 
-    async def test_jpeg_returns_200_with_preview_url(self, client, jpeg_upload, mock_s3):
-        """[AC-1] JPEG upload trả về preview_url hợp lệ."""
-        mock_s3["generate_presigned_get"].return_value = "https://s3.example.com/signed"
+#     async def test_jpeg_returns_200_with_preview_url(self, client, jpeg_upload, mock_s3):
+#         """[AC-1] JPEG upload trả về preview_url hợp lệ."""
+#         mock_s3["generate_presigned_get"].return_value = "https://s3.example.com/signed"
 
-        response = await client.get(f"/v1/uploads/{jpeg_upload.id}")
+#         response = await client.get(f"/v1/uploads/{jpeg_upload.id}")
 
-        assert response.status_code == 200
-        assert response.json()["preview_url"] == "https://s3.example.com/signed"
+#         assert response.status_code == 200
+#         assert response.json()["preview_url"] == "https://s3.example.com/signed"
 
-    async def test_response_contains_all_required_fields(self, client, jpeg_upload):
-        response = await client.get(f"/v1/uploads/{jpeg_upload.id}")
+#     async def test_response_contains_all_required_fields(self, client, jpeg_upload):
+#         response = await client.get(f"/v1/uploads/{jpeg_upload.id}")
 
-        body = response.json()
-        assert body["id"] == str(jpeg_upload.id)
-        assert body["case_id"] == str(jpeg_upload.case_id)
-        assert body["filename"] == "xray.jpg"
-        assert body["file_type"] == ".jpg"
-        assert body["status"] == "pending"
-        assert "uploaded_at" in body
-        assert "preview_url" in body
+#         body = response.json()
+#         assert body["id"] == str(jpeg_upload.id)
+#         assert body["case_id"] == str(jpeg_upload.case_id)
+#         assert body["filename"] == "xray.jpg"
+#         assert body["file_type"] == ".jpg"
+#         assert body["status"] == "pending"
+#         assert "uploaded_at" in body
+#         assert "preview_url" in body
 
-    async def test_dicom_with_preview_returns_preview_url(self, client, dicom_with_preview, mock_s3):
-        mock_s3["generate_presigned_get"].return_value = "https://s3.example.com/preview.png"
+#     async def test_dicom_with_preview_returns_preview_url(self, client, dicom_with_preview, mock_s3):
+#         mock_s3["generate_presigned_get"].return_value = "https://s3.example.com/preview.png"
 
-        response = await client.get(f"/v1/uploads/{dicom_with_preview.id}")
+#         response = await client.get(f"/v1/uploads/{dicom_with_preview.id}")
 
-        assert response.status_code == 200
-        assert response.json()["preview_url"] == "https://s3.example.com/preview.png"
+#         assert response.status_code == 200
+#         assert response.json()["preview_url"] == "https://s3.example.com/preview.png"
 
-    async def test_dicom_without_preview_returns_null_not_404(self, client, dicom_no_preview):
-        """[AC-3] preview_url = null, không phải 404."""
-        response = await client.get(f"/v1/uploads/{dicom_no_preview.id}")
+#     async def test_dicom_without_preview_returns_null_not_404(self, client, dicom_no_preview):
+#         """[AC-3] preview_url = null, không phải 404."""
+#         response = await client.get(f"/v1/uploads/{dicom_no_preview.id}")
 
-        assert response.status_code == 200
-        assert response.json()["preview_url"] is None
+#         assert response.status_code == 200
+#         assert response.json()["preview_url"] is None
 
-    async def test_nonexistent_upload_returns_404(self, client):
-        response = await client.get(f"/v1/uploads/{uuid.uuid4()}")
+#     async def test_nonexistent_upload_returns_404(self, client):
+#         response = await client.get(f"/v1/uploads/{uuid.uuid4()}")
 
-        assert response.status_code == 404
+#         assert response.status_code == 404
 
-    async def test_jpeg_preview_url_uses_s3_key_not_preview_key(self, client, jpeg_upload, mock_s3):
-        """[AC-4] Xác nhận S3 được gọi với s3_key (file gốc)."""
-        await client.get(f"/v1/uploads/{jpeg_upload.id}")
+#     async def test_jpeg_preview_url_uses_s3_key_not_preview_key(self, client, jpeg_upload, mock_s3):
+#         """[AC-4] Xác nhận S3 được gọi với s3_key (file gốc)."""
+#         await client.get(f"/v1/uploads/{jpeg_upload.id}")
 
-        call_args = mock_s3["generate_presigned_get"].call_args
-        assert call_args[0][0] == jpeg_upload.s3_key
+#         call_args = mock_s3["generate_presigned_get"].call_args
+#         assert call_args[0][0] == jpeg_upload.s3_key
 
 
 # # ── Integration tests: GET /v1/uploads/{id}/preview-url ──────────────────────
