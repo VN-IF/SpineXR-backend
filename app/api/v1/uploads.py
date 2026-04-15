@@ -52,8 +52,8 @@ from app.api.deps import get_current_active_user
 from app.core.ratelimit import limiter, UPLOAD_LIMIT
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.upload import PresignRequest, PresignResponse
-from app.services import case_service, upload_service
+from app.schemas.upload import PresignRequest, PresignResponse, UploadConfirmRequest, UploadOut
+from app.services import case_service, inference_service, upload_service
 
 router = APIRouter(prefix="/cases", tags=["uploads"])
 
@@ -80,3 +80,25 @@ async def presign_upload(
         file_type=body.file_type,
     )
     return result
+
+
+@router.post(
+    "/{case_id}/uploads/confirm",
+    response_model=UploadOut,
+    status_code=status.HTTP_200_OK,
+)
+async def confirm_upload(
+    case_id: uuid.UUID,
+    body: UploadConfirmRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    case = await case_service.get_or_404(db, case_id=case_id, user=current_user)
+    upload = await upload_service.confirm(
+        db,
+        case=case,
+        user=current_user,
+        upload_id=body.upload_id,
+    )
+    await inference_service.trigger(db, upload=upload, user=current_user)
+    return upload

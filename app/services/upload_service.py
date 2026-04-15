@@ -112,35 +112,28 @@ async def confirm(
     case: Case,
     user: User,
     upload_id: uuid.UUID,
-    s3_key: str,
-    filename: str,
-    file_type: str,
 ) -> Upload:
     """
     Confirm that the client successfully uploaded the file to S3.
 
     Steps:
-      1. Verify the object exists in S3 (check_object_exists).
-      2. Create the Upload row in the database.
-      3. Write an audit log entry.
-
-    TODO (BE-UPLOADS):
-        if not storage.check_object_exists(s3_key):
-            raise bad_request("File was not found in S3. Upload may have failed.",
-                              error_code="S3_OBJECT_MISSING")
-        upload = Upload(
-            id=upload_id,
-            case_id=case.id,
-            s3_key=s3_key,
-            filename=filename,
-            file_type=file_type,
-        )
-        db.add(upload)
-        await db.flush()
-        await audit_log(db, ACTION_UPLOAD_CREATE, user_id=user.id, resource_id=upload.id)
-        return upload
+      1. Load the existing Upload row (created at presign time).
+      2. Verify the object exists in S3.
+      3. Set status to 'ready'.
     """
-    raise NotImplementedError
+    upload = await db.scalar(
+        select(Upload).where(Upload.id == upload_id, Upload.case_id == case.id)
+    )
+    if not upload:
+        raise not_found("Upload")
+    if not storage.check_object_exists(upload.s3_key):
+        raise bad_request(
+            "File was not found in S3. Upload may have failed.",
+            error_code="S3_OBJECT_MISSING",
+        )
+    upload.status = "ready"
+    await db.flush()
+    return upload
 
 
 async def list_uploads(

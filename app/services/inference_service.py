@@ -46,32 +46,31 @@ async def trigger(
       - Reject if there is already a pending or running run for this upload.
       - Create the run row BEFORE dispatching (so we have an id to pass).
       - If dispatch_inference() returns False, mark the run as failed immediately.
-
-    TODO (BE-INFERENCE):
-        existing = await db.scalar(
-            select(InferenceRun)
-            .where(
-                InferenceRun.upload_id == upload.id,
-                InferenceRun.status.in_(["pending", "running"]),
-            )
-        )
-        if existing:
-            raise bad_request("An inference run is already in progress.",
-                              error_code="RUN_ALREADY_ACTIVE")
-
-        run = InferenceRun(upload_id=upload.id, status="pending")
-        db.add(run)
-        await db.flush()
-        await audit_log(db, ACTION_INFERENCE_START, user_id=user.id, resource_id=run.id)
-
-        ok = await dispatch_inference(str(run.id), upload.s3_key)
-        if not ok:
-            run.status = "failed"
-            await audit_log(db, ACTION_INFERENCE_FAIL, user_id=user.id, resource_id=run.id)
-
-        return run
     """
-    raise NotImplementedError
+    existing = await db.scalar(
+        select(InferenceRun)
+        .where(
+            InferenceRun.upload_id == upload.id,
+            InferenceRun.status.in_(["pending", "running"]),
+        )
+    )
+    if existing:
+        raise bad_request(
+            "An inference run is already in progress.",
+            error_code="RUN_ALREADY_ACTIVE",
+        )
+
+    run = InferenceRun(upload_id=upload.id, status="running")
+    db.add(run)
+    await db.flush()
+    await audit_log(db, ACTION_INFERENCE_START, user_id=user.id, resource_id=run.id)
+
+    ok = await dispatch_inference(run.id, upload.s3_key)
+    if not ok:
+        run.status = "failed"
+        await audit_log(db, ACTION_INFERENCE_FAIL, user_id=user.id, resource_id=run.id)
+
+    return run
 
 
 async def get_latest(
