@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log as audit_log
@@ -78,6 +78,16 @@ async def presign(
 
     Returns upload_id, presigned_url, fields, s3_key, expires_in.
     """
+    MAX_UPLOADS_PER_CASE = 5
+    count = await db.scalar(
+        select(func.count()).select_from(Upload).where(Upload.case_id == case.id)
+    )
+    if count >= MAX_UPLOADS_PER_CASE:
+        raise bad_request(
+            f"Case already has {MAX_UPLOADS_PER_CASE} uploads. Delete one before adding more.",
+            error_code="UPLOAD_LIMIT_REACHED",
+        )
+
     ext = _validate_filename(filename)
     content_type = ALLOWED_FILE_TYPES[ext]
     upload_id = uuid.uuid4()
@@ -143,16 +153,13 @@ async def list_uploads(
 ) -> list[Upload]:
     """
     Return all uploads for a case (not deleted).
-
-    TODO (BE-UPLOADS):
-        rows = await db.scalars(
-            select(Upload)
-            .where(Upload.case_id == case_id)
-            .order_by(Upload.uploaded_at.desc())
-        )
-        return list(rows)
     """
-    raise NotImplementedError
+    rows = await db.scalars(
+        select(Upload)
+        .where(Upload.case_id == case_id)
+        .order_by(Upload.uploaded_at.desc())
+    )
+    return list(rows)
 
 
 async def get_or_404(

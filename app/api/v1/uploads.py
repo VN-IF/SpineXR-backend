@@ -102,3 +102,14 @@ async def confirm_upload(
     )
     await inference_service.trigger(db, upload=upload, user=current_user)
     return upload
+
+
+@router.get("/{case_id}/uploads", response_model=list[UploadOut])
+async def list_uploads(
+    case_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    case = await case_service.get_or_404(db, case_id=case_id, user=current_user)
+    uploads = await upload_service.list_uploads(db, case_id=case.id)
+    return uploads
