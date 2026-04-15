@@ -176,3 +176,37 @@ async def delete(
         await db.flush()
     """
     raise NotImplementedError
+
+
+PREVIEW_TTL = 900  # 15 minutes
+
+
+def resolve_preview_url(upload: Upload) -> str | None:
+    """
+    Return a presigned GET URL for viewing the upload, or None if not available.
+
+    Rules:
+      - JPEG/PNG: presigned GET of the original s3_key (no conversion needed).
+      - DICOM with preview: presigned GET of preview_s3_key (PNG converted by AI).
+      - DICOM without preview yet: None.
+    """
+    if upload.file_type in (".jpg", ".jpeg", ".png"):
+        return storage.generate_presigned_get(upload.s3_key, expire_seconds=PREVIEW_TTL)
+    if upload.preview_s3_key:
+        return storage.generate_presigned_get(upload.preview_s3_key, expire_seconds=PREVIEW_TTL)
+    return None
+
+
+async def get_by_id_or_404(
+    db: AsyncSession,
+    *,
+    upload_id: uuid.UUID,
+) -> Upload:
+    """
+    Load an Upload by id only (no case_id check).  Raise 404 if not found.
+    Used by direct-access endpoints such as GET /v1/uploads/{id}.
+    """
+    upload = await db.get(Upload, upload_id)
+    if not upload:
+        raise not_found("Upload")
+    return upload

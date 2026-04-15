@@ -43,8 +43,54 @@ Dependencies to import:
     from app.core.storage      import generate_presigned_get
 """
 
-from fastapi import APIRouter
+import uuid
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_active_user
+from app.db.session import get_db
+from app.models.user import User
+from app.core.exceptions import not_found
+from app.schemas.upload import PreviewUrlResponse, UploadOut
+from app.services import upload_service
+from app.services.upload_service import PREVIEW_TTL
 
 router = APIRouter(prefix="/cases", tags=["uploads"])
 
 # TODO: implement endpoints (ticket BE-UPLOADS)
+
+# ── Direct-access endpoints (BE-08) ───────────────────────────────────────────
+router_direct = APIRouter(prefix="/uploads", tags=["uploads"])
+
+
+@router_direct.get("/{upload_id}", response_model=UploadOut)
+async def get_upload(
+    upload_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    upload = await upload_service.get_by_id_or_404(db, upload_id=upload_id)
+    return UploadOut(
+        id=upload.id,
+        case_id=upload.case_id,
+        s3_key=upload.s3_key,
+        filename=upload.filename,
+        file_type=upload.file_type,
+        status=upload.status,
+        uploaded_at=upload.uploaded_at,
+        preview_url=upload_service.resolve_preview_url(upload),
+    )
+
+
+@router_direct.get("/{upload_id}/preview-url", response_model=PreviewUrlResponse)
+async def refresh_preview_url(
+    upload_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    upload = await upload_service.get_by_id_or_404(db, upload_id=upload_id)
+    preview_url = upload_service.resolve_preview_url(upload)
+    if preview_url is None:
+        raise not_found("Preview not available")
+    return PreviewUrlResponse(preview_url=preview_url, expires_in=PREVIEW_TTL)
