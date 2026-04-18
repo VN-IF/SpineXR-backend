@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 # ── Action constants ──────────────────────────────────────────────────────────
 ACTION_CASE_CREATE = "case.create"
 ACTION_UPLOAD_CREATE = "upload.create"
+ACTION_UPLOAD_DELETE = "upload.delete"
 ACTION_INFERENCE_START = "inference.start"
 ACTION_INFERENCE_COMPLETE = "inference.complete"
 ACTION_INFERENCE_FAIL = "inference.fail"

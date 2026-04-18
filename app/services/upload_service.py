@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log as audit_log
-from app.core.audit import ACTION_UPLOAD_CREATE
+from app.core.audit import ACTION_UPLOAD_CREATE, ACTION_UPLOAD_DELETE
 from app.core.exceptions import bad_request, not_found
 from app.core import storage
 from app.models.upload import Upload
@@ -36,22 +36,19 @@ ALLOWED_FILE_TYPES: dict[str, str] = {
     ".png": "image/png",
 }
 
+EXT_TO_FILE_TYPE: dict[str, str] = {
+    ".dcm": "dicom",
+    ".jpg": "jpeg",
+    ".jpeg": "jpeg",
+    ".png": "png",
+}
+
 MAX_BYTES = 52_428_800  # 50 MB
 
 
 def _validate_filename(filename: str) -> str:
     """
     Return the lowercase extension or raise 400.
-
-    TODO (BE-UPLOADS):
-        import os
-        ext = os.path.splitext(filename)[-1].lower()
-        if ext not in ALLOWED_FILE_TYPES:
-            raise bad_request(
-                f"File type '{ext}' is not allowed. Accepted: {list(ALLOWED_FILE_TYPES)}",
-                error_code="INVALID_FILE_TYPE",
-            )
-        return ext
     """
     import os
     ext = os.path.splitext(filename)[-1].lower()
@@ -69,7 +66,6 @@ async def presign(
     case: Case,
     user: User,
     filename: str,
-    file_type: str,
 ) -> dict:
     """
     Validate the file type, create an Upload row with status=pending, generate
@@ -80,7 +76,9 @@ async def presign(
     """
     MAX_UPLOADS_PER_CASE = 5
     count = await db.scalar(
-        select(func.count()).select_from(Upload).where(Upload.case_id == case.id)
+        select(func.count()).select_from(Upload).where(
+            Upload.case_id == case.id, Upload.deleted_at.is_(None)
+        )
     )
     if count >= MAX_UPLOADS_PER_CASE:
         raise bad_request(
@@ -90,6 +88,7 @@ async def presign(
 
     ext = _validate_filename(filename)
     content_type = ALLOWED_FILE_TYPES[ext]
+    file_type = EXT_TO_FILE_TYPE[ext]
     upload_id = uuid.uuid4()
     s3_key = storage.build_upload_s3_key(case.id, upload_id, filename)
     presigned = storage.generate_presigned_put(s3_key, content_type, max_bytes=MAX_BYTES)
@@ -132,7 +131,9 @@ async def confirm(
       3. Set status to 'ready'.
     """
     upload = await db.scalar(
-        select(Upload).where(Upload.id == upload_id, Upload.case_id == case.id)
+        select(Upload).where(
+            Upload.id == upload_id, Upload.case_id == case.id, Upload.deleted_at.is_(None)
+        )
     )
     if not upload:
         raise not_found("Upload")
@@ -156,7 +157,7 @@ async def list_uploads(
     """
     rows = await db.scalars(
         select(Upload)
-        .where(Upload.case_id == case_id)
+        .where(Upload.case_id == case_id, Upload.deleted_at.is_(None))
         .order_by(Upload.uploaded_at.desc())
     )
     return list(rows)
@@ -166,35 +167,30 @@ async def get_or_404(
     db: AsyncSession,
     *,
     upload_id: uuid.UUID,
-    case_id: uuid.UUID,
+    case_id: uuid.UUID | None = None,
 ) -> Upload:
     """
-    Load an Upload by id within a case.  Raise 404 if not found.
-
-    TODO (BE-UPLOADS):
-        upload = await db.scalar(
-            select(Upload).where(Upload.id == upload_id, Upload.case_id == case_id)
-        )
-        if not upload:
-            raise not_found("Upload")
-        return upload
+    Load an Upload by id.  Optionally filter by case_id.  Raise 404 if not found.
     """
-    raise NotImplementedError
+    q = select(Upload).where(Upload.id == upload_id, Upload.deleted_at.is_(None))
+    if case_id is not None:
+        q = q.where(Upload.case_id == case_id)
+    upload = await db.scalar(q)
+    if not upload:
+        raise not_found("Upload")
+    return upload
 
 
 async def delete(
     db: AsyncSession,
     *,
     upload: Upload,
+    user: User,
 ) -> None:
     """
-    Delete the upload from both S3 and the database.
-
-    TODO (BE-UPLOADS):
-        storage.delete_object(upload.s3_key)
-        if upload.preview_s3_key:
-            storage.delete_object(upload.preview_s3_key)
-        await db.delete(upload)
-        await db.flush()
+    Soft-delete the upload by setting deleted_at to now.
     """
-    raise NotImplementedError
+    from datetime import datetime, timezone
+    upload.deleted_at = datetime.now(timezone.utc)
+    await db.flush()
+    await audit_log(db, ACTION_UPLOAD_DELETE, user_id=user.id, resource_id=upload.id)

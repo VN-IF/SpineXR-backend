@@ -8,7 +8,6 @@ from pydantic import BaseModel
 
 class PresignRequest(BaseModel):
     filename: str
-    file_type: str  # extension without dot: dcm, jpg, jpeg, png
 
 
 class PresignResponse(BaseModel):
@@ -31,5 +30,6 @@ class UploadOut(BaseModel):
     file_type: str
     status: str
     uploaded_at: datetime
+    preview_url: str | None = None
 
     model_config = {"from_attributes": True}
