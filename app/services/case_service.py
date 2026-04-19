@@ -21,10 +21,25 @@ from app.core.audit import log as audit_log
 from app.core.audit import ACTION_CASE_CREATE, ACTION_NOTE_UPDATE
 from app.core.exceptions import forbidden, not_found
 from app.models.case import Case
+from app.models.upload import Upload
 
 if TYPE_CHECKING:
     from app.models.user import User
     from app.schemas.case import CaseCreate, CaseUpdateNotes
+
+
+async def _attach_upload_counts(db: AsyncSession, cases: list[Case]) -> None:
+    if not cases:
+        return
+    case_ids = [c.id for c in cases]
+    rows = await db.execute(
+        select(Upload.case_id, func.count().label("cnt"))
+        .where(Upload.case_id.in_(case_ids), Upload.deleted_at.is_(None))
+        .group_by(Upload.case_id)
+    )
+    counts = {row.case_id: row.cnt for row in rows}
+    for c in cases:
+        c.upload_count = counts.get(c.id, 0)  # type: ignore[attr-defined]
 
 
 async def list_cases(
@@ -55,7 +70,9 @@ async def list_cases(
          .offset((page - 1) * page_size)
          .limit(page_size)
     )
-    return list(rows), total
+    cases = list(rows)
+    await _attach_upload_counts(db, cases)
+    return cases, total
 
 
 async def create(
@@ -68,6 +85,7 @@ async def create(
     db.add(case)
     await db.flush()
     await audit_log(db, ACTION_CASE_CREATE, user_id=owner.id, resource_id=case.id)
+    case.upload_count = 0  # type: ignore[attr-defined]
     return case
 
 
@@ -82,6 +100,7 @@ async def get_or_404(
         raise not_found("Case")
     if user.role != "admin" and case.created_by != user.id:
         raise forbidden("You do not have access to this case.")
+    await _attach_upload_counts(db, [case])
     return case
 
 
@@ -97,6 +116,7 @@ async def update(
     case.updated_at = datetime.now(timezone.utc)
     await db.flush()
     await audit_log(db, ACTION_NOTE_UPDATE, user_id=user.id, resource_id=case.id)
+    await _attach_upload_counts(db, [case])
     return case
 
 

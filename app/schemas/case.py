@@ -21,6 +21,7 @@ class CaseOut(BaseModel):
     patient_code: str | None
     notes: str | None
     status: str
+    upload_count: int
     created_at: datetime
     updated_at: datetime
 
