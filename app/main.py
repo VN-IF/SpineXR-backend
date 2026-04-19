@@ -109,6 +109,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix=prefix)
     app.include_router(cases.router, prefix=prefix)
     app.include_router(uploads.router, prefix=prefix)
+    app.include_router(uploads.uploads_router, prefix=prefix)
     app.include_router(inference.router, prefix=prefix)
     app.include_router(internal.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)
