@@ -123,3 +123,18 @@ async def get_upload(
     upload = await upload_service.get_or_404(db, upload_id=upload_id)
     await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
     return upload
+
+
+@router.delete(
+    "/{case_id}/uploads/{upload_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_upload(
+    case_id: uuid.UUID,
+    upload_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    case = await case_service.get_or_404(db, case_id=case_id, user=current_user)
+    upload = await upload_service.get_or_404(db, upload_id=upload_id, case_id=case.id)
+    await upload_service.delete(db, upload=upload, user=current_user)
