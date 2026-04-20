@@ -188,9 +188,8 @@ async def delete(
     user: User,
 ) -> None:
     """
-    Soft-delete the upload by setting deleted_at to now.
+    Soft-delete the upload (cascades to children via SoftDeleteMixin).
     """
-    from datetime import datetime, timezone
-    upload.deleted_at = datetime.now(timezone.utc)
+    await upload.soft_delete(db)
     await db.flush()
     await audit_log(db, ACTION_UPLOAD_DELETE, user_id=user.id, resource_id=upload.id)

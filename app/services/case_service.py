@@ -126,5 +126,5 @@ async def soft_delete(
     case: Case,
     user: User,
 ) -> None:
-    case.deleted_at = datetime.now(timezone.utc)
+    await case.soft_delete(db)
     await db.flush()

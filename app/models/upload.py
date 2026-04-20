@@ -9,13 +9,14 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+from app.models._mixins import SoftDeleteMixin
 
 if TYPE_CHECKING:
     from app.models.case import Case
     from app.models.inference_run import InferenceRun
 
 
-class Upload(Base):
+class Upload(SoftDeleteMixin, Base):
     __tablename__ = "uploads"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -34,9 +35,6 @@ class Upload(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
     uploaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
-    deleted_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, index=True
     )
 
     case: Mapped["Case"] = relationship(back_populates="uploads")
