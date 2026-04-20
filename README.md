@@ -240,6 +240,7 @@ app/
 │   ├── security.py      # Auth crypto helpers (placeholder)
 │   └── storage.py       # S3 service layer
 ├── models/              # SQLAlchemy ORM models (6 tables)
+│   └── _mixins.py       # SoftDeleteMixin — declarative soft-delete cascade
 ├── schemas/             # Pydantic I/O schemas
 └── db/
     ├── session.py       # Async engine, Base, get_db
@@ -260,6 +261,36 @@ api/v1/      →  services/  →  core/ + models/
 - **`core/`** — stateless helpers that services call: S3 operations, audit logging, exception factories, rate limiter config.
 
 When implementing a ticket, read the docstring in the relevant `api/v1/` file — it lists exactly which service functions to call and which schemas to create.
+
+---
+
+## Soft delete
+
+Models that support soft delete inherit `SoftDeleteMixin` from
+[app/models/_mixins.py](app/models/_mixins.py). The mixin provides:
+
+- A `deleted_at: datetime | None` column (nullable, indexed).
+- An async `soft_delete(db)` method that sets `deleted_at = now()` and
+  recursively cascades to any relationships listed in
+  `__soft_delete_cascades__`. Already-deleted rows are skipped (idempotent),
+  and every row in one cascade shares the same timestamp.
+
+```python
+class Case(SoftDeleteMixin, Base):
+    __soft_delete_cascades__ = ("uploads",)
+
+class Upload(SoftDeleteMixin, Base):
+    __soft_delete_cascades__ = ()   # leaf — nothing below to cascade to
+```
+
+Service layer just calls `await case.soft_delete(db)` — the mixin walks the
+tree. Queries must still filter with `WHERE deleted_at IS NULL` to exclude
+deleted rows. `Base` inherits `AsyncAttrs` so the mixin can lazy-load
+relationships inside an async session.
+
+To add soft delete to a new model: inherit the mixin, declare cascades (if
+any), and no migration is needed beyond the `deleted_at` column (which the
+mixin adds automatically via autogenerate).
 
 ---
 
