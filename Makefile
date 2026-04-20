@@ -88,11 +88,13 @@ setup:
 setup-seed:
 	@cp -n .env.example .env || true
 	@echo "✅  Copied .env.example → .env  (edit it now if needed)"
-	$(MAKE) dev-seed
+	$(MAKE) dev
 	@echo "⏳  Waiting for DB to be ready…"
 	@sleep 5
 	$(MAKE) migrate
 	$(MAKE) create-test-db
+	@echo "🌱  Restarting backend with SEED_DATA=true…"
+	SEED_DATA=true docker compose up -d
 	@echo ""
 	@echo "🚀  SpineXR backend is running at http://localhost:8000 (with sample data)"
 	@echo "📬  MailHog web UI at            http://localhost:8025"

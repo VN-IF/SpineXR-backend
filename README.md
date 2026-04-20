@@ -107,25 +107,22 @@ AWS, Modal, and JWT.
 
 ### 5. Start the Docker stack
 
-To start the stack with seed data (first time):
-
-```bash
-make dev-seed
-```
-
-If you already have seed data loaded, use:
-
 ```bash
 make dev
 ```
 
-Both commands build the Docker image and start three containers:
+This builds the Docker image and starts three containers:
 
 | Container | Purpose | Local URL |
 |-----------|---------|-----------|
 | `backend` | FastAPI app (hot-reload) | http://localhost:8000 |
-| `db` | PostgreSQL 16 | localhost:5432 |
+| `db` | PostgreSQL 16 | localhost:5433 |
 | `mailhog` | Local SMTP + web UI | http://localhost:8025 |
+
+> **Do not use `make dev-seed` on a fresh database.** Seeding runs inside the
+> app's startup lifespan and will crash with `relation "users" does not exist`
+> if migrations have not been applied yet. Run migrations first (step 6), then
+> start with seed data if you want it (step 7).
 
 ### 6. Run database migrations
 
@@ -136,7 +133,19 @@ make migrate
 This applies the initial migration which creates all six tables (`users`,
 `refresh_tokens`, `cases`, `uploads`, `inference_runs`, `audit_logs`).
 
-### 7. Verify the setup
+### 7. (Optional) Load sample data
+
+To populate the database with sample users and cases, restart the backend with
+`SEED_DATA=true`:
+
+```bash
+SEED_DATA=true docker compose up -d
+```
+
+Or equivalently use `make dev-seed` now that migrations have been applied.
+Sample credentials are listed in [app/db/seed.py](app/db/seed.py).
+
+### 8. Verify the setup
 
 ```bash
 curl http://localhost:8000/health
@@ -148,16 +157,19 @@ interactive API docs.
 
 ---
 
-## One-command bootstrap (alternative to steps 5–6)
+## One-command bootstrap (alternative to steps 5–7)
 
 If you prefer, after completing steps 1–4 you can run:
 
 ```bash
-make setup
+make setup          # stack + migrations, no sample data
+make setup-seed     # stack + migrations + sample data
 ```
 
-This copies `.env.example` → `.env` (if not already done), starts the stack,
-waits for the database to be ready, and applies migrations in one shot.
+Both copy `.env.example` → `.env` (if not already done), start the stack, wait
+for the database to be ready, and apply migrations in the correct order.
+`setup-seed` additionally restarts the backend with `SEED_DATA=true` *after*
+migrations have run.
 
 ---
 
@@ -194,8 +206,8 @@ savepoint, so it is safe to run against a shared local server.
 source .venv/bin/activate          # macOS/Linux
 # .venv\Scripts\Activate.ps1       # Windows PowerShell
 
-# Point at your test database
-export DATABASE_URL=postgresql+asyncpg://spinexr:spinexr@localhost:5432/spinexr_test
+# Point at your test database (port 5433 is the host-side mapping in docker-compose.yml)
+export DATABASE_URL=postgresql+asyncpg://spinexr:spinexr@localhost:5433/spinexr_test
 
 # Run tests
 pytest -v
@@ -326,7 +338,7 @@ make migrate
 **`make dev` fails — port already in use**
 
 ```bash
-# Check what is using port 8000 or 5432
+# Check what is using port 8000 or 5433
 lsof -i :8000     # macOS/Linux
 netstat -ano | findstr :8000   # Windows
 ```
@@ -334,7 +346,7 @@ netstat -ano | findstr :8000   # Windows
 **Database connection refused when running tests outside Docker**
 
 Make sure the `db` container is running (`make dev`) or that you have a local
-PostgreSQL instance listening on port 5432 with the `spinexr` user and password.
+PostgreSQL instance listening on port 5433 with the `spinexr` user and password.
 
 **`ModuleNotFoundError` when running pytest**
 
