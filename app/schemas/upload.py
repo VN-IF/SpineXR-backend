@@ -22,6 +22,11 @@ class UploadConfirmRequest(BaseModel):
     upload_id: uuid.UUID
 
 
+class PreviewUrlResponse(BaseModel):
+    preview_url: str
+    expires_in: int
+
+
 class UploadOut(BaseModel):
     id: uuid.UUID
     case_id: uuid.UUID

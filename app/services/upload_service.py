@@ -178,6 +178,7 @@ async def get_or_404(
     upload = await db.scalar(q)
     if not upload:
         raise not_found("Upload")
+    upload.preview_url = resolve_preview_url(upload)
     return upload
 
 
@@ -193,3 +194,36 @@ async def delete(
     await upload.soft_delete(db)
     await db.flush()
     await audit_log(db, ACTION_UPLOAD_DELETE, user_id=user.id, resource_id=upload.id)
+
+
+PREVIEW_TTL = 900  # 15 minutes
+
+
+def resolve_preview_url(upload: Upload) -> str | None:
+    """
+    Return a presigned GET URL for viewing the upload, or None if not available.
+
+    Rules:
+      - jpeg/png: presigned GET of the original s3_key (no conversion needed).
+      - dicom with preview: presigned GET of preview_s3_key (PNG converted by AI).
+      - dicom without preview yet: None.
+    """
+    if upload.file_type in ("jpeg", "png"):
+        return storage.generate_presigned_get(upload.s3_key, expire_seconds=PREVIEW_TTL)
+    if upload.preview_s3_key:
+        return storage.generate_presigned_get(upload.preview_s3_key, expire_seconds=PREVIEW_TTL)
+    return None
+
+
+async def get_preview_url(
+    *,
+    upload: Upload,
+) -> str:
+    """
+    Return the presigned preview URL for an upload.
+    Raises 404 if the preview is not available (dicom without preview_s3_key).
+    """
+    url = resolve_preview_url(upload)
+    if url is None:
+        raise not_found("Preview not available")
+    return url
