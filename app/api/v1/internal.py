@@ -1,34 +1,35 @@
 """
 app/api/v1/internal.py
 
-Ticket: BE-INTERNAL  (assigned to: TBD)
+Ticket: BE-09
 ─────────────────────────────────────────────────────────────────────────────
 Internal endpoints called by the AI service (Modal) — NOT exposed to doctors.
 
 Endpoints to implement:
-    POST  /v1/internal/inference/callback  – AI posts results back here
+    POST  /v1/internal/runs/{run_id}/complete  – AI posts success result here
+    POST  /v1/internal/runs/{run_id}/fail      – AI posts failure reason here
 
 Route responsibilities (do NOT put business logic here):
-    1. Validate the Bearer token (AI_SERVICE_TOKEN) — reject 401 if invalid
-    2. Call the service function
-    3. Return 200 OK
-
-Service function to call (app/services/inference_service.py):
-    inference_service.handle_callback(db, data=body)
+    1. Validate the X-Service-Token header — reject 401 if invalid.
+    2. Call the service function.
+    3. Return 200 OK.
 
 Token validation pattern (implement directly in the route, not in a service):
     from fastapi import Header
     from app.config import settings
-    from app.core.exceptions import forbidden
+    from app.core.exceptions import unauthorized
 
-    async def verify_ai_token(authorization: str = Header(...)):
-        scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or token != settings.AI_SERVICE_TOKEN:
-            raise forbidden("Invalid AI service token.")
+    async def verify_service_token(x_service_token: str = Header(...)):
+        if x_service_token != settings.AI_SERVICE_TOKEN:
+            raise unauthorized("Invalid service token.")
 
-Callback body schema to create in app/schemas/inference.py:
-    InferenceCallbackRequest – run_id (UUID), status ("completed"|"failed"),
-                               result_json (dict|None), error_message (str|None)
+Schemas (app/schemas/inference.py):
+    InferenceCompleteRequest – result_json (dict)
+    InferenceFailRequest     – error_message (str)
+
+Service functions to call (app/services/inference_service.py):
+    inference_service.handle_complete(db, run_id=run_id, data=body)
+    inference_service.handle_fail(db, run_id=run_id, data=body)
 
 Dependencies to import:
     from app.db.session import get_db
@@ -39,4 +40,4 @@ from fastapi import APIRouter
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 
-# TODO: implement endpoints (ticket BE-INTERNAL)
+# TODO: implement endpoints (ticket BE-09)

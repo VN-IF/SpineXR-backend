@@ -21,20 +21,31 @@ logger = logging.getLogger(__name__)
 _DISPATCH_TIMEOUT = 10.0
 
 
-async def dispatch_inference(run_id: uuid.UUID, s3_key: str) -> bool:
+async def dispatch_inference(
+    run_id: uuid.UUID,
+    s3_key: str,
+    callback_url: str,
+    callback_error_url: str,
+) -> bool:
     """
     Send an inference job to the AI service.
 
     POST {AI_SERVICE_URL}/infer
-    Body: {"run_id": "<uuid>", "s3_key": "<key>"}
-    Auth: Bearer token from AI_SERVICE_TOKEN
+    Body: {"run_id": "<uuid>", "s3_key": "<key>",
+           "callback_url": "<url>", "callback_error_url": "<url>"}
+    Auth: X-Service-Token header from AI_SERVICE_TOKEN
 
     Returns:
         True  – AI service accepted the job (2xx response).
         False – Any network error, timeout, or non-2xx response.
     """
-    payload = {"run_id": str(run_id), "s3_key": s3_key}
-    headers = {"Authorization": f"Bearer {settings.AI_SERVICE_TOKEN}"}
+    payload = {
+        "run_id": str(run_id),
+        "s3_key": s3_key,
+        "callback_url": callback_url,
+        "callback_error_url": callback_error_url,
+    }
+    headers = {"X-Service-Token": settings.AI_SERVICE_TOKEN}
 
     try:
         async with httpx.AsyncClient(timeout=_DISPATCH_TIMEOUT) as client:

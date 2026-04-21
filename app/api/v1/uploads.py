@@ -87,6 +87,7 @@ async def presign_upload(
     status_code=status.HTTP_200_OK,
 )
 async def confirm_upload(
+    request: Request,
     case_id: uuid.UUID,
     body: UploadConfirmRequest,
     db: AsyncSession = Depends(get_db),
@@ -99,7 +100,8 @@ async def confirm_upload(
         user=current_user,
         upload_id=body.upload_id,
     )
-    await inference_service.trigger(db, upload=upload, user=current_user)
+    callback_base_url = str(request.base_url).rstrip("/")
+    await inference_service.trigger(db, upload=upload, user=current_user, callback_base_url=callback_base_url)
     return upload
 
 
