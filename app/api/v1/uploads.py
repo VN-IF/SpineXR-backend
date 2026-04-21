@@ -53,7 +53,6 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.upload import PresignRequest, PresignResponse, UploadConfirmRequest, UploadOut, PreviewUrlResponse
 from app.services import case_service, inference_service, upload_service
-from app.services.upload_service import PREVIEW_TTL
 
 router = APIRouter(prefix="/cases", tags=["uploads"])
 uploads_router = APIRouter(prefix="/uploads", tags=["uploads"])
@@ -123,16 +122,8 @@ async def get_upload(
 ):
     upload = await upload_service.get_or_404(db, upload_id=upload_id)
     await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
-    return UploadOut(
-        id=upload.id,
-        case_id=upload.case_id,
-        s3_key=upload.s3_key,
-        filename=upload.filename,
-        file_type=upload.file_type,
-        status=upload.status,
-        uploaded_at=upload.uploaded_at,
-        preview_url=upload.preview_url,
-    )
+    upload.preview_url = upload_service.resolve_preview_url(upload)
+    return upload
 
 
 @uploads_router.get("/{upload_id}/preview-url", response_model=PreviewUrlResponse)
@@ -144,7 +135,7 @@ async def refresh_preview_url(
     upload = await upload_service.get_or_404(db, upload_id=upload_id)
     await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
     preview_url = await upload_service.get_preview_url(upload=upload)
-    return PreviewUrlResponse(preview_url=preview_url, expires_in=PREVIEW_TTL)
+    return PreviewUrlResponse(preview_url=preview_url, expires_in=upload_service.PREVIEW_TTL)
 
 
 @router.delete(

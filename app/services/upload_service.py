@@ -178,7 +178,6 @@ async def get_or_404(
     upload = await db.scalar(q)
     if not upload:
         raise not_found("Upload")
-    upload.preview_url = resolve_preview_url(upload)
     return upload
 
 
