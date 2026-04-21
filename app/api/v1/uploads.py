@@ -51,7 +51,7 @@ from app.api.deps import get_current_active_user
 from app.core.ratelimit import limiter, UPLOAD_LIMIT
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.upload import PresignRequest, PresignResponse, UploadConfirmRequest, UploadOut
+from app.schemas.upload import PresignRequest, PresignResponse, UploadConfirmRequest, UploadOut, PreviewUrlResponse
 from app.services import case_service, inference_service, upload_service
 
 router = APIRouter(prefix="/cases", tags=["uploads"])
@@ -122,7 +122,20 @@ async def get_upload(
 ):
     upload = await upload_service.get_or_404(db, upload_id=upload_id)
     await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+    upload.preview_url = upload_service.resolve_preview_url(upload)
     return upload
+
+
+@uploads_router.get("/{upload_id}/preview-url", response_model=PreviewUrlResponse)
+async def refresh_preview_url(
+    upload_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    upload = await upload_service.get_or_404(db, upload_id=upload_id)
+    await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+    preview_url = await upload_service.get_preview_url(upload=upload)
+    return PreviewUrlResponse(preview_url=preview_url, expires_in=upload_service.PREVIEW_TTL)
 
 
 @router.delete(
