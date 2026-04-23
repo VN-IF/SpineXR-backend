@@ -17,7 +17,7 @@ class UserOut(BaseModel):
     model_config = {"from_attributes": True}
 
     id: uuid.UUID
-    email: EmailStr
+    email: str
     full_name: str | None
     role: str
     is_active: bool
