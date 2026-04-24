@@ -66,3 +66,40 @@ def create_refresh_token() -> tuple[str, str, datetime]:
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
     expires_at = datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
     return raw_token, token_hash, expires_at
+
+
+def create_password_reset_token(user_id: str) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user_id,
+        "purpose": "password_reset",
+        "iat": now,
+        "exp": now + timedelta(minutes=30),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def verify_password_reset_token(token: str) -> str:
+    """Return user_id if token is valid; raise HTTP 400 otherwise."""
+    _invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail={"message": "Invalid or expired reset token.", "error_code": "INVALID_RESET_TOKEN"},
+    )
+    try:
+        payload = jwt.decode(
+            token,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"message": "Reset token has expired.", "error_code": "RESET_TOKEN_EXPIRED"},
+        )
+    except jwt.InvalidTokenError:
+        raise _invalid
+
+    if payload.get("purpose") != "password_reset" or "sub" not in payload:
+        raise _invalid
+
+    return payload["sub"]

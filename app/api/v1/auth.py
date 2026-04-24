@@ -12,7 +12,15 @@ from app.config import settings
 from app.core.ratelimit import LOGIN_LIMIT, limiter
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, TokenResponse
+from app.schemas.auth import (
+    LoginRequest,
+    LogoutRequest,
+    MessageResponse,
+    PasswordResetConfirm,
+    PasswordResetRequest,
+    RefreshRequest,
+    TokenResponse,
+)
 from app.schemas.user import UserOut
 from app.services import auth_service
 
@@ -62,3 +70,21 @@ async def me(
     current_user: User = Depends(get_current_active_user),
 ) -> User:
     return current_user
+
+
+@router.post("/password-reset/request", response_model=MessageResponse)
+async def password_reset_request(
+    body: PasswordResetRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    await auth_service.request_password_reset(db, email=body.email)
+    return MessageResponse(message="If this email is registered, a reset link has been sent.")
+
+
+@router.post("/password-reset/confirm", response_model=MessageResponse)
+async def password_reset_confirm(
+    body: PasswordResetConfirm,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    await auth_service.confirm_password_reset(db, token=body.token, new_password=body.new_password)
+    return MessageResponse(message="Password reset successful.")
