@@ -52,6 +52,7 @@ from app.core.ratelimit import limiter, UPLOAD_LIMIT
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.upload import PresignRequest, PresignResponse, UploadConfirmRequest, UploadOut, PreviewUrlResponse
+from app.schemas.inference import InferenceRunOut
 from app.services import case_service, inference_service, upload_service
 
 router = APIRouter(prefix="/cases", tags=["uploads"])
@@ -137,6 +138,16 @@ async def refresh_preview_url(
     preview_url = await upload_service.get_preview_url(upload=upload)
     return PreviewUrlResponse(preview_url=preview_url, expires_in=upload_service.PREVIEW_TTL)
 
+@uploads_router.get("/{upload_id}/runs", response_model=list[InferenceRunOut])
+async def list_inference_runs_for_upload(
+    upload_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    upload = await upload_service.get_or_404(db, upload_id=upload_id)
+    await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+    runs = await inference_service.list_runs(db, upload_id=upload.id)
+    return runs
 
 @router.delete(
     "/{case_id}/uploads/{upload_id}",

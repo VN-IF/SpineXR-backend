@@ -24,6 +24,8 @@ ACTION_UPLOAD_DELETE = "upload.delete"
 ACTION_INFERENCE_START = "inference.start"
 ACTION_INFERENCE_COMPLETE = "inference.complete"
 ACTION_INFERENCE_FAIL = "inference.fail"
+ACTION_INFERENCE_ACCEPT = "inference.accept"
+ACTION_INFERENCE_REJECT = "inference.reject"
 ACTION_RESULT_VIEW = "result.view"
 ACTION_NOTE_UPDATE = "note.update"
 

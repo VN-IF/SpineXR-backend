@@ -34,9 +34,47 @@ Dependencies to import:
     from app.db.session import get_db
     from app.config     import settings
 """
-
-from fastapi import APIRouter
+import uuid
+from fastapi import APIRouter, Depends, Header
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.db.session import get_db
+from app.core.exceptions import forbidden
+from app.config import settings
+from app.schemas.inference import InferenceCallbackRequest, InferenceFailCallbackRequest
+from app.services import inference_service
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 
-# TODO: implement endpoints (ticket BE-INTERNAL)
+async def verify_ai_token(x_service_token: str = Header(...)):
+    if x_service_token != settings.AI_SERVICE_TOKEN:
+        raise forbidden("Invalid AI service token.")
+    
+@router.post("/runs/{run_id}/complete", status_code=200)
+async def inference_callback(
+    run_id: uuid.UUID,
+    body: InferenceCallbackRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(verify_ai_token),
+):
+    """AI service calls this endpoint to post inference results."""
+    await inference_service.handle_callback(db, data=body)
+    return {"ok": True}
+
+@router.post("/runs/{run_id}/fail", status_code=200)
+async def inference_fail_callback(
+    run_id: uuid.UUID,
+    body: InferenceFailCallbackRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(verify_ai_token),
+):
+    """AI service calls this endpoint to report inference failure."""
+    # We can reuse the same handler since it checks the status field
+    data = InferenceCallbackRequest(
+        run_id=run_id,
+        s3_key="",  # Not needed for failure case
+        status="failed",
+        result_json=None,
+        error_message=body.error_message,
+    )
+    await inference_service.handle_callback(db, data=data)
+    return {"ok": True}
