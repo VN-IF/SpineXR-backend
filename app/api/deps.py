@@ -33,16 +33,24 @@ DEV_USER = User(
 # HTTPBearer renders a simple "paste token" dialog in Swagger UI, which works
 # correctly with our JSON-body login endpoint (unlike OAuth2PasswordBearer
 # which submits form data and bypasses our /login route).
-_bearer = HTTPBearer()
+_bearer = HTTPBearer(auto_error=False)
+
+_UNAUTHORIZED = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail="Not authenticated",
+    headers={"WWW-Authenticate": "Bearer"},
+)
 
 
 # ── Core dependency ───────────────────────────────────────────────────────────
 
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(_bearer),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: AsyncSession = Depends(get_db),
 ) -> User:
     """Verify Bearer JWT and return the corresponding User row."""
+    if credentials is None:
+        raise _UNAUTHORIZED
     payload = verify_access_token(credentials.credentials)
     user = await db.get(User, uuid.UUID(payload["sub"]))
     if not user:

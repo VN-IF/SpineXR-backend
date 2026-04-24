@@ -8,11 +8,10 @@ existing rows before inserting, so re-running never duplicates data.
 
 Sample data created
 ───────────────────
-Users  (4):
-  admin@spinexr.local       role=admin    password=Admin123!
-  dr.carter@spinexr.local   role=doctor   password=Doctor123!
-  dr.mitchell@spinexr.local role=doctor   password=Doctor123!
-  user@gmail.com            role=doctor   password=User123
+Users  (3):
+  admin@spinexr.local      role=admin    password=Admin123!
+  dr.carter@spinexr.local  role=doctor   password=Doctor123!
+  dr.mitchell@spinexr.local  role=doctor   password=Doctor123!
 
 Cases  (5):
   3 cases owned by dr.carter, 2 cases owned by dr.mitchell
@@ -58,13 +57,6 @@ _USERS: list[dict] = [
         "full_name": "Dr. Sarah Mitchell",
         "role": "doctor",
         "password": "Doctor123!",
-    },
-    {
-        "id": uuid.UUID("00000000-0000-0000-0000-000000000013"),
-        "email": "user@gmail.com",
-        "full_name": "Test User",
-        "role": "doctor",
-        "password": "User123",
     },
 ]
 
