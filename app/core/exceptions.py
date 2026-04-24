@@ -22,6 +22,10 @@ def _exc(status_code: int, message: str, error_code: str) -> HTTPException:
     )
 
 
+def unauthorized(detail: str, error_code: str = "UNAUTHORIZED") -> HTTPException:
+    return _exc(status.HTTP_401_UNAUTHORIZED, detail, error_code)
+
+
 def not_found(resource: str) -> HTTPException:
     return _exc(status.HTTP_404_NOT_FOUND, f"{resource} not found.", "NOT_FOUND")
 

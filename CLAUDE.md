@@ -25,7 +25,7 @@
   3. `core/` & `models/`: Utilities (S3, Audit) and SQLAlchemy ORM models.
 - **Database**: Use SQLAlchemy 2.0 async patterns via `db: AsyncSession`.
 - **Schemas**: Use Pydantic V2 models in `app/schemas/`.
-- **Auth**: Currently **STUBBED**. All requests are authorized as `DEV_USER` via `app/api/deps.py`. Do not implement real JWT logic unless explicitly asked.
+- **Auth**: **Implemented**. JWT Bearer via `app/api/deps.py` — `get_current_user()` verifies HS256 access token, `get_current_active_user()` additionally checks `is_active`. The `DEV_USER` constant is kept only for test fixtures. Do not revert to the stub.
 
 ## Core Data Flow
 - **Upload flow**: Frontend requests presigned POST URL → uploads directly to S3 → confirms to backend → backend creates `InferenceRun` → dispatches to AI service (Modal.com)
@@ -53,9 +53,11 @@ Always check existing models before creating a migration to avoid duplicates.
 - **Updating Models**:
   1. Modify `app/models/`.
   2. Run `make migrate-new` and `make migrate`.
-- **Implementing Auth (when asked)**:
-  - Only change `get_current_user()` in `app/api/deps.py`. No route files need to be touched.
-  - See docstrings in `deps.py` and `core/security.py` for the implementation plan.
+- **Auth endpoints** (`app/api/v1/auth.py`):
+  - `POST /v1/auth/login` — bcrypt verify, returns access + refresh token
+  - `POST /v1/auth/refresh` — opaque refresh token rotation (SHA-256 hash in DB)
+  - `POST /v1/auth/logout` — revokes refresh token
+  - `GET /v1/auth/me` — returns current user profile
 
 ## Remember: Do not make any changes until you have 95% confidence in what you need to build. Ask me follow-up questions until you reach that confidence.
 
