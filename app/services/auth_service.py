@@ -31,31 +31,6 @@ if TYPE_CHECKING:
     from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
 
 
-async def register(
-    db: AsyncSession,
-    *,
-    data: RegisterRequest,
-) -> User:
-    """
-    Create a new user account.  Raises 409 if email already exists.
-
-    TODO (BE-AUTH):
-        from app.core.security import hash_password
-        existing = await db.scalar(select(User).where(User.email == data.email))
-        if existing:
-            raise conflict("Email already registered.", error_code="EMAIL_TAKEN")
-        user = User(
-            email=data.email,
-            full_name=data.full_name,
-            hashed_password=hash_password(data.password),
-        )
-        db.add(user)
-        await db.flush()
-        return user
-    """
-    raise NotImplementedError
-
-
 async def login(
     db: AsyncSession,
     *,
@@ -101,7 +76,7 @@ async def refresh(
 
     user = await db.get(User, stored.user_id)
     if not user or not user.is_active:
-        raise unauthorized("Invalid or expired refresh token.", error_code="INVALID_REFRESH_TOKEN")    
+        raise unauthorized("Invalid or expired refresh token.", error_code="INVALID_REFRESH_TOKEN")
 
     access_token = create_access_token(str(user.id), user.role)
     raw_new, new_hash, expires_at = create_refresh_token()

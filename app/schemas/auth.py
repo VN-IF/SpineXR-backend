@@ -4,6 +4,8 @@ app/schemas/auth.py
 Request/response schemas for authentication endpoints.
 """
 
+import re
+
 from pydantic import BaseModel, EmailStr, field_validator
 
 
@@ -19,8 +21,8 @@ class LoginRequest(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def email_must_contain_at(cls, v: str) -> str:
-        if "@" not in v:
+    def email_must_be_valid(cls, v: str) -> str:
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
             raise ValueError("Invalid email address.")
         return v.lower()
 
