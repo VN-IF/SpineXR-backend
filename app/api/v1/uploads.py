@@ -1,51 +1,45 @@
 """
 app/api/v1/uploads.py
 
+Ticket: BE-UPLOADS  (assigned to: TBD)
 ─────────────────────────────────────────────────────────────────────────────
 Endpoints implemented:
-    POST   /v1/cases/{case_id}/uploads/presign          – get presigned POST URL for S3
-    POST   /v1/cases/{case_id}/uploads/confirm          – confirm upload completed, trigger inference
-    GET    /v1/cases/{case_id}/uploads                  – list uploads for a case
-    GET    /v1/uploads/{upload_id}                      – get single upload detail + resolved preview_url
-    GET    /v1/uploads/{upload_id}/preview-url          – refresh presigned preview URL
-    DELETE /v1/cases/{case_id}/uploads/{upload_id}      – delete upload (S3 + DB)
+    POST  /v1/cases/{case_id}/uploads/presign   – get presigned POST URL for S3
+    POST  /v1/cases/{case_id}/uploads/confirm   – confirm upload completed, create DB row
+    GET   /v1/cases/{case_id}/uploads           – list uploads for a case
+    GET   /v1/uploads/{id}                      – get single upload detail + status
+    DELETE /v1/cases/{case_id}/uploads/{id}     – delete upload (S3 + DB)
 
 Route responsibilities (do NOT put business logic here):
     1. Parse and validate request (FastAPI handles this via schemas)
     2. Call the appropriate service function
     3. Return the response schema
 
-Service functions called (app/services/upload_service.py):
-    upload_service.presign(db, case=case, user=current_user, filename=body.filename)
-    upload_service.confirm(db, case=case, user=current_user, upload_id=body.upload_id)
-    upload_service.list_uploads(db, case_id=case.id)
-    upload_service.get_or_404(db, upload_id=upload_id)
-    upload_service.get_or_404(db, upload_id=upload_id, case_id=case.id)  # used in delete
-    upload_service.resolve_preview_url(upload)                            # sets upload.preview_url in-place
-    upload_service.get_preview_url(upload=upload)                         # returns fresh presigned URL string
-    upload_service.delete(db, upload=upload, user=current_user)
+Service functions to call (app/services/upload_service.py):
+    upload_service.presign(case=case, filename=body.filename, content_type=body.content_type)
+    upload_service.confirm(db, case=case, user=current_user, upload_id=...)
+    upload_service.list_uploads(db, case_id=case_id)
+    upload_service.get_or_404(db, upload_id=id)
+    upload_service.delete(db, upload=upload)
 
-    # Load and authorise the parent case first:
+    # Also needed to load and authorise the parent case first:
     case_service.get_or_404(db, case_id=case_id, user=current_user)
 
-    # Dispatch AI inference after confirm:
-    inference_service.trigger(db, upload=upload, user=current_user, callback_base_url=callback_base_url)
-
-Schemas in app/schemas/upload.py:
-    PresignRequest       – filename
-    PresignResponse      – upload_id, url, fields (presigned POST form data)
-    UploadConfirmRequest – upload_id
-    UploadOut            – id, case_id, s3_key, filename, file_type, status, uploaded_at, preview_url
-    PreviewUrlResponse   – preview_url, expires_in
+Schemas to create in app/schemas/upload.py:
+    PresignRequest   – filename, content_type
+    PresignResponse  – upload_id, url, fields (presigned POST form data)
+    UploadConfirmRequest – upload_id, s3_key, filename, file_type
+    UploadOut        – id, case_id, s3_key, filename, file_type, status, uploaded_at, preview_url
 
 Rate limiting:
-    @limiter.limit(UPLOAD_LIMIT) applied on /presign.
+    Apply @limiter.limit(UPLOAD_LIMIT) on /presign.
     The route must accept `request: Request` as first param when using the decorator.
 
-Dependencies imported:
+Dependencies to import:
     from app.api.deps          import get_current_active_user
     from app.db.session        import get_db
     from app.core.ratelimit    import limiter, UPLOAD_LIMIT
+    from app.core.storage      import generate_presigned_get
 """
 
 import uuid
@@ -58,6 +52,7 @@ from app.core.ratelimit import limiter, UPLOAD_LIMIT
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.upload import PresignRequest, PresignResponse, UploadConfirmRequest, UploadOut, PreviewUrlResponse
+from app.schemas.inference import InferenceRunOut
 from app.services import case_service, inference_service, upload_service
 
 router = APIRouter(prefix="/cases", tags=["uploads"])
@@ -93,7 +88,6 @@ async def presign_upload(
     status_code=status.HTTP_200_OK,
 )
 async def confirm_upload(
-    request: Request,
     case_id: uuid.UUID,
     body: UploadConfirmRequest,
     db: AsyncSession = Depends(get_db),
@@ -106,8 +100,7 @@ async def confirm_upload(
         user=current_user,
         upload_id=body.upload_id,
     )
-    callback_base_url = str(request.base_url).rstrip("/")
-    await inference_service.trigger(db, upload=upload, user=current_user, callback_base_url=callback_base_url)
+    await inference_service.trigger(db, upload=upload, user=current_user)
     return upload
 
 
@@ -145,6 +138,16 @@ async def refresh_preview_url(
     preview_url = await upload_service.get_preview_url(upload=upload)
     return PreviewUrlResponse(preview_url=preview_url, expires_in=upload_service.PREVIEW_TTL)
 
+@uploads_router.get("/{upload_id}/runs", response_model=list[InferenceRunOut])
+async def list_inference_runs_for_upload(
+    upload_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    upload = await upload_service.get_or_404(db, upload_id=upload_id)
+    await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+    runs = await inference_service.list_runs(db, upload_id=upload.id)
+    return runs
 
 @router.delete(
     "/{case_id}/uploads/{upload_id}",
