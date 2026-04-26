@@ -31,13 +31,7 @@ async def list_users(
     page_size: int = 20,
 ) -> tuple[list[User], int]:
     """
-    Return (users, total) — all users, paginated.
-
-    TODO (BE-ADMIN):
-        q = select(User).order_by(User.created_at.desc())
-        total = await db.scalar(select(func.count()).select_from(q.subquery()))
-        rows = await db.scalars(q.offset((page - 1) * page_size).limit(page_size))
-        return list(rows), total
+    Return (users, total) — all users, paginated, most recent first.
     """
     raise NotImplementedError
 
@@ -50,26 +44,11 @@ async def create_user(
     """
     Create a new user (admin invite flow).
 
-    Raises 409 if the email is already registered.
+    Invite flow uses a stateless JWT (purpose="invite", exp 7d), NOT a temp
+    password.  Create the user with an unusable password hash; the real
+    password is set later via POST /v1/auth/invite/accept.
 
-    Note: password hashing is done here using core/security.hash_password().
-    A temporary password or invite token strategy is TBD.
-
-    TODO (BE-ADMIN):
-        from app.core.security import hash_password
-        existing = await db.scalar(select(User).where(User.email == data.email))
-        if existing:
-            raise conflict("A user with this email already exists.",
-                           error_code="EMAIL_TAKEN")
-        user = User(
-            email=data.email,
-            full_name=data.full_name,
-            hashed_password=hash_password("changeme"),  # or send invite email
-            role="doctor",
-        )
-        db.add(user)
-        await db.flush()
-        return user
+    Raises 409 (EMAIL_TAKEN) if the email is already registered.
     """
     raise NotImplementedError
 
@@ -81,12 +60,6 @@ async def get_user_or_404(
 ) -> User:
     """
     Load a User by id.  Raise 404 if not found.
-
-    TODO (BE-ADMIN):
-        user = await db.get(User, user_id)
-        if not user:
-            raise not_found("User")
-        return user
     """
     raise NotImplementedError
 
@@ -99,11 +72,6 @@ async def update_role(
 ) -> User:
     """
     Change the role of an existing user (doctor ↔ admin).
-
-    TODO (BE-ADMIN):
-        user.role = data.role
-        await db.flush()
-        return user
     """
     raise NotImplementedError
 
@@ -115,11 +83,7 @@ async def deactivate(
 ) -> User:
     """
     Deactivate a user account (is_active = False).
-
-    TODO (BE-ADMIN):
-        user.is_active = False
-        await db.flush()
-        return user
+    Caller must also revoke that user's refresh tokens.
     """
     raise NotImplementedError
 
@@ -132,11 +96,5 @@ async def list_audit_logs(
 ) -> tuple[list[AuditLog], int]:
     """
     Return (audit_logs, total), most recent first, paginated.
-
-    TODO (BE-ADMIN):
-        q = select(AuditLog).order_by(AuditLog.created_at.desc())
-        total = await db.scalar(select(func.count()).select_from(q.subquery()))
-        rows = await db.scalars(q.offset((page - 1) * page_size).limit(page_size))
-        return list(rows), total
     """
     raise NotImplementedError
