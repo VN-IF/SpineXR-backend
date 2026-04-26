@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
 from app.config import settings
-from app.core.ratelimit import LOGIN_LIMIT, limiter
+from app.core.ratelimit import LOGIN_LIMIT, PASSWORD_RESET_LIMIT, limiter
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
@@ -73,7 +73,9 @@ async def me(
 
 
 @router.post("/password-reset/request", response_model=MessageResponse)
+@limiter.limit(PASSWORD_RESET_LIMIT)
 async def password_reset_request(
+    request: Request,
     body: PasswordResetRequest,
     db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:
@@ -82,7 +84,9 @@ async def password_reset_request(
 
 
 @router.post("/password-reset/confirm", response_model=MessageResponse)
+@limiter.limit(PASSWORD_RESET_LIMIT)
 async def password_reset_confirm(
+    request: Request,
     body: PasswordResetConfirm,
     db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:

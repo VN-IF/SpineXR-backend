@@ -80,11 +80,7 @@ def create_password_reset_token(user_id: str) -> str:
 
 
 def verify_password_reset_token(token: str) -> str:
-    """Return user_id if token is valid; raise HTTP 400 otherwise."""
-    _invalid = HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        detail={"message": "Invalid or expired reset token.", "error_code": "INVALID_RESET_TOKEN"},
-    )
+    """Return user_id if valid. Raise ValueError("RESET_TOKEN_EXPIRED") or ValueError("INVALID_RESET_TOKEN")."""
     try:
         payload = jwt.decode(
             token,
@@ -92,14 +88,11 @@ def verify_password_reset_token(token: str) -> str:
             algorithms=[settings.JWT_ALGORITHM],
         )
     except jwt.ExpiredSignatureError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"message": "Reset token has expired.", "error_code": "RESET_TOKEN_EXPIRED"},
-        )
+        raise ValueError("RESET_TOKEN_EXPIRED")
     except jwt.InvalidTokenError:
-        raise _invalid
+        raise ValueError("INVALID_RESET_TOKEN")
 
     if payload.get("purpose") != "password_reset" or "sub" not in payload:
-        raise _invalid
+        raise ValueError("INVALID_RESET_TOKEN")
 
     return payload["sub"]

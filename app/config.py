@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     # ── Rate Limiting ─────────────────────────────────────────────────────────
     UPLOAD_RATE_LIMIT: str = "10/hour"
     LOGIN_RATE_LIMIT: str = "10/15minute"
+    PASSWORD_RESET_RATE_LIMIT: str = "5/hour"
 
     # ── Seeding ───────────────────────────────────────────────────────────────
     # Set to true to insert sample users & cases on startup (dev only).

@@ -29,6 +29,7 @@ from app.core.security import (
     verify_password,
     verify_password_reset_token,
 )
+from app.core.email import send_password_reset_email
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 
@@ -116,8 +117,6 @@ async def request_password_reset(
     """
     Send a password reset email. Always returns silently to prevent user enumeration.
     """
-    from app.core.email import send_password_reset_email
-
     user = await db.scalar(select(User).where(User.email == email))
     if not user or not user.is_active:
         return
@@ -128,7 +127,7 @@ async def request_password_reset(
     try:
         await send_password_reset_email(user.email, reset_link)
     except Exception:
-        logger.error("Failed to send password reset email to %s", email)
+        logger.exception("Failed to send password reset email to %s", email)
 
 
 async def confirm_password_reset(
@@ -142,7 +141,12 @@ async def confirm_password_reset(
 
     Raises 400 if the token is invalid or expired.
     """
-    user_id = verify_password_reset_token(token)
+    try:
+        user_id = verify_password_reset_token(token)
+    except ValueError as exc:
+        code = str(exc)
+        msg = "Reset token has expired." if code == "RESET_TOKEN_EXPIRED" else "Invalid or expired reset token."
+        raise bad_request(msg, error_code=code)
 
     user = await db.get(User, uuid.UUID(user_id))
     if not user or not user.is_active:
