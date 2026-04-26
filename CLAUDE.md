@@ -58,6 +58,8 @@ Always check existing models before creating a migration to avoid duplicates.
   - `POST /v1/auth/refresh` — opaque refresh token rotation (SHA-256 hash in DB)
   - `POST /v1/auth/logout` — revokes refresh token
   - `GET /v1/auth/me` — returns current user profile
+  - `POST /v1/auth/password-reset/request` — always returns 200; sends reset email if user exists (prevents enumeration); rate-limited 5/hour
+  - `POST /v1/auth/password-reset/confirm` — validates JWT (purpose=password_reset, exp 30m), updates password, revokes all refresh tokens of that user; rate-limited 5/hour
 
 ## Remember: Do not make any changes until you have 95% confidence in what you need to build. Ask me follow-up questions until you reach that confidence.
 
