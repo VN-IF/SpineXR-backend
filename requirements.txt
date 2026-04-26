@@ -12,6 +12,7 @@ python-json-logger==2.0.7
 PyJWT==2.8.0
 passlib[bcrypt]==1.7.4
 python-multipart==0.0.9
+aiosmtplib==3.0.1
 
 # Dev / test
 pytest==8.2.0

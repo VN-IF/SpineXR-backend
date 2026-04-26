@@ -39,5 +39,6 @@ from app.config import settings
 limiter = Limiter(key_func=get_remote_address)
 
 # Preset strings loaded from settings so they can be changed via env vars.
-UPLOAD_LIMIT: str = settings.UPLOAD_RATE_LIMIT   # default "10/hour"
-LOGIN_LIMIT: str = settings.LOGIN_RATE_LIMIT      # default "10/15minute"
+UPLOAD_LIMIT: str = settings.UPLOAD_RATE_LIMIT          # default "10/hour"
+LOGIN_LIMIT: str = settings.LOGIN_RATE_LIMIT            # default "10/15minute"
+PASSWORD_RESET_LIMIT: str = settings.PASSWORD_RESET_RATE_LIMIT  # default "5/hour"
