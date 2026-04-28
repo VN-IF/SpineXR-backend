@@ -41,10 +41,12 @@ Dependencies to import:
 import uuid
 
 from fastapi import APIRouter, Depends, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
 from app.db.session import get_db
+from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.schemas.inference import InferenceRunOut
 from app.services import case_service, inference_service, upload_service
@@ -77,8 +79,20 @@ async def get_run(
     run = await inference_service.get_or_404(db, run_id=run_id, user=current_user)
     upload = await upload_service.get_or_404(db, upload_id=run.upload_id)
     await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+
+    # Log result.view only on the first view per user per run (BE-10).
     if run.status == "completed":
-        await audit_log(db, ACTION_RESULT_VIEW, user_id=current_user.id, resource_id=run.id)
+        already_viewed = await db.scalar(
+            select(AuditLog.id)
+            .where(
+                AuditLog.action == ACTION_RESULT_VIEW,
+                AuditLog.resource_id == run.id,
+                AuditLog.user_id == current_user.id,
+            )
+            .limit(1)
+        )
+        if not already_viewed:
+            await audit_log(db, ACTION_RESULT_VIEW, user_id=current_user.id, resource_id=run.id)
 
     return run
 
