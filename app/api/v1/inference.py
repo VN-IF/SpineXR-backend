@@ -48,6 +48,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.inference import InferenceRunOut
 from app.services import case_service, inference_service, upload_service
+from app.core.audit import log as audit_log, ACTION_RESULT_VIEW
 
 router = APIRouter(tags=["inference"])
 
@@ -72,6 +73,9 @@ async def get_run(
     run = await inference_service.get_or_404(db, run_id=run_id, user=current_user)
     upload = await upload_service.get_or_404(db, upload_id=run.upload_id)
     await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+    if run.status == "completed":
+        await audit_log(db, ACTION_RESULT_VIEW, user_id=current_user.id, resource_id=run.id)
+
     return run
 
 

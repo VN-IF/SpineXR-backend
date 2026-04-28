@@ -32,13 +32,14 @@ from app.core.inference import dispatch_inference
 from app.db.session import AsyncSessionLocal
 from app.models.inference_run import InferenceRun
 from app.models.upload import Upload
+from app.config import settings
 
 if TYPE_CHECKING:
     from app.models.user import User
     from app.schemas.inference import InferenceCompleteRequest, InferenceFailRequest
 
-
-INFERENCE_TIMEOUT_SECONDS = 90
+import logging
+logger = logging.getLogger(__name__)                                                                                                    
 
 
 async def trigger(
@@ -68,10 +69,12 @@ async def trigger(
             error_code="RUN_ALREADY_ACTIVE",
         )
 
-    run = InferenceRun(upload_id=upload.id, status="running")
+    run = InferenceRun(upload_id=upload.id, status="running", started_at=datetime.now(timezone.utc))
     db.add(run)
     await db.flush()
     await audit_log(db, ACTION_INFERENCE_START, user_id=user.id, resource_id=run.id)
+
+    await db.commit()  # commit before dispatch so run is visible to callback handlers
 
     callback_url = f"{callback_base_url}/v1/internal/runs/{run.id}/complete"
     callback_error_url = f"{callback_base_url}/v1/internal/runs/{run.id}/fail"
@@ -104,7 +107,8 @@ async def _dispatch_and_track(
                     run.completed_at = datetime.now(timezone.utc)
                     await audit_log(db, ACTION_INFERENCE_FAIL, resource_id=run_id)
                     await db.commit()
-            except Exception:
+            except Exception as exc:
+                logger.exception("dispatch task failed to run (run_id=%s): %s", run_id, exc)
                 await db.rollback()
         return
 
@@ -116,7 +120,7 @@ async def timeout_watcher(run_id: uuid.UUID) -> None:
     Wait INFERENCE_TIMEOUT_SECONDS then mark the run failed if still running.
     Must use its own DB session (cannot reuse the request session after response).
     """
-    await asyncio.sleep(INFERENCE_TIMEOUT_SECONDS)
+    await asyncio.sleep(settings.AI_INFERENCE_TIMEOUT_SECONDS)
     async with AsyncSessionLocal() as db:
         try:
             run = await db.get(InferenceRun, run_id)
@@ -126,7 +130,8 @@ async def timeout_watcher(run_id: uuid.UUID) -> None:
                 run.completed_at = datetime.now(timezone.utc)
                 await audit_log(db, ACTION_INFERENCE_FAIL, resource_id=run.id)
                 await db.commit()
-        except Exception:
+        except Exception as exc:
+            logger.exception("timeout watcher failed to run (run_id=%s): %s", run_id, exc)
             await db.rollback()
 
 
@@ -143,6 +148,8 @@ async def handle_complete(
     run = await db.get(InferenceRun, run_id)
     if not run:
         raise not_found("InferenceRun")
+    if run.status != "running":
+        return run  # already marked failed by timeout watcher or dispatch failure handler
     run.status = "completed"
     run.result_json = data.result_json
     run.completed_at = datetime.now(timezone.utc)
@@ -164,6 +171,8 @@ async def handle_fail(
     run = await db.get(InferenceRun, run_id)
     if not run:
         raise not_found("InferenceRun")
+    if run.status != "running":
+        return run  # already marked failed by timeout watcher or dispatch failure handler
     run.status = "failed"
     run.error_message = data.error_message
     run.completed_at = datetime.now(timezone.utc)
@@ -251,13 +260,15 @@ async def retry(
     if not upload:
         raise not_found("Upload")
 
-    new_run = InferenceRun(upload_id=run.upload_id, status="running")
+    new_run = InferenceRun(upload_id=run.upload_id, status="running", started_at=datetime.now(timezone.utc))
     db.add(new_run)
     await db.flush()
     await audit_log(db, ACTION_INFERENCE_START, user_id=user.id, resource_id=new_run.id)
 
     callback_url = f"{callback_base_url}/v1/internal/runs/{new_run.id}/complete"
     callback_error_url = f"{callback_base_url}/v1/internal/runs/{new_run.id}/fail"
+
+    await db.commit()  # commit before dispatch so run is visible to callback handlers
 
     asyncio.create_task(
         _dispatch_and_track(new_run.id, upload.s3_key, callback_url, callback_error_url)
@@ -294,8 +305,6 @@ async def get_or_404(
     run = await db.get(InferenceRun, run_id)
     if not run:
         raise not_found("InferenceRun")
-    if run.status == "completed":
-        await audit_log(db, ACTION_RESULT_VIEW, user_id=user.id, resource_id=run.id)
     return run
 
 
