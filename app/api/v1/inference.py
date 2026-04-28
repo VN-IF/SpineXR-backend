@@ -52,6 +52,10 @@ from app.core.audit import log as audit_log, ACTION_RESULT_VIEW
 
 router = APIRouter(tags=["inference"])
 
+# Authorization order across routes below: run → upload → case ownership.
+# Forced by data dependency (need run.upload_id to load upload, upload.case_id
+# to check case). All writes/side-effects must happen after the case check.
+
 
 @router.get("/uploads/{upload_id}/runs", response_model=list[InferenceRunOut])
 async def list_runs_for_upload(

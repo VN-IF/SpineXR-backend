@@ -34,7 +34,3 @@ app/db/migrations/versions/__pycache__/
 
 # Docker
 *.log
-
-# Local overrides
-fake_ai.py
-test_ac1_ac5.sh

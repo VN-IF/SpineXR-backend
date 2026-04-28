@@ -11,11 +11,13 @@ Ticket: BE-09
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log as audit_log
@@ -38,8 +40,7 @@ if TYPE_CHECKING:
     from app.models.user import User
     from app.schemas.inference import InferenceCompleteRequest, InferenceFailRequest
 
-import logging
-logger = logging.getLogger(__name__)                                                                                                    
+logger = logging.getLogger(__name__)
 
 
 async def trigger(
@@ -74,7 +75,9 @@ async def trigger(
     await db.flush()
     await audit_log(db, ACTION_INFERENCE_START, user_id=user.id, resource_id=run.id)
 
-    await db.commit()  # commit before dispatch so run is visible to callback handlers
+    # Commit now so the row is visible to callback handlers before dispatch fires.
+    # get_db()'s auto-commit at route teardown will be a no-op on this session.
+    await db.commit()
 
     callback_url = f"{callback_base_url}/v1/internal/runs/{run.id}/complete"
     callback_error_url = f"{callback_base_url}/v1/internal/runs/{run.id}/fail"
@@ -117,7 +120,7 @@ async def _dispatch_and_track(
 
 async def timeout_watcher(run_id: uuid.UUID) -> None:
     """
-    Wait INFERENCE_TIMEOUT_SECONDS then mark the run failed if still running.
+    Wait settings.AI_INFERENCE_TIMEOUT_SECONDS seconds, then mark the run failed if still running.
     Must use its own DB session (cannot reuse the request session after response).
     """
     await asyncio.sleep(settings.AI_INFERENCE_TIMEOUT_SECONDS)
@@ -262,13 +265,22 @@ async def retry(
 
     new_run = InferenceRun(upload_id=run.upload_id, status="running", started_at=datetime.now(timezone.utc))
     db.add(new_run)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise bad_request(
+            "An inference run is already in progress.",
+            error_code="RUN_ALREADY_ACTIVE",
+        )
     await audit_log(db, ACTION_INFERENCE_START, user_id=user.id, resource_id=new_run.id)
 
     callback_url = f"{callback_base_url}/v1/internal/runs/{new_run.id}/complete"
     callback_error_url = f"{callback_base_url}/v1/internal/runs/{new_run.id}/fail"
 
-    await db.commit()  # commit before dispatch so run is visible to callback handlers
+    # Commit now so the row is visible to callback handlers before dispatch fires.
+    # get_db()'s auto-commit at route teardown will be a no-op on this session.
+    await db.commit()
 
     asyncio.create_task(
         _dispatch_and_track(new_run.id, upload.s3_key, callback_url, callback_error_url)
@@ -300,7 +312,6 @@ async def get_or_404(
 ) -> InferenceRun:
     """
     Load a specific InferenceRun by id. Raise 404 if not found.
-    Write result.view audit entry when completed — once per user per run.
     """
     run = await db.get(InferenceRun, run_id)
     if not run:
