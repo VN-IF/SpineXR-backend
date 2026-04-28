@@ -38,8 +38,86 @@ Dependencies to import:
     from app.db.session import get_db
 """
 
-from fastapi import APIRouter
+import uuid
+
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_active_user
+from app.db.session import get_db
+from app.models.user import User
+from app.schemas.inference import InferenceRunOut
+from app.services import case_service, inference_service, upload_service
+from app.core.audit import log as audit_log, ACTION_RESULT_VIEW
 
 router = APIRouter(tags=["inference"])
 
-# TODO: implement endpoints (ticket BE-09)
+# Authorization order across routes below: run → upload → case ownership.
+# Forced by data dependency (need run.upload_id to load upload, upload.case_id
+# to check case). All writes/side-effects must happen after the case check.
+
+
+@router.get("/uploads/{upload_id}/runs", response_model=list[InferenceRunOut])
+async def list_runs_for_upload(
+    upload_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    upload = await upload_service.get_or_404(db, upload_id=upload_id)
+    await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+    return await inference_service.list_runs(db, upload_id=upload_id)
+
+
+@router.get("/runs/{run_id}", response_model=InferenceRunOut)
+async def get_run(
+    run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    run = await inference_service.get_or_404(db, run_id=run_id, user=current_user)
+    upload = await upload_service.get_or_404(db, upload_id=run.upload_id)
+    await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+    if run.status == "completed":
+        await audit_log(db, ACTION_RESULT_VIEW, user_id=current_user.id, resource_id=run.id)
+
+    return run
+
+
+@router.post("/runs/{run_id}/retry", response_model=InferenceRunOut, status_code=202)
+async def retry_run(
+    request: Request,
+    run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    run = await inference_service.get_or_404(db, run_id=run_id, user=current_user)
+    upload = await upload_service.get_or_404(db, upload_id=run.upload_id)
+    await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+    callback_base_url = str(request.base_url).rstrip("/")
+    return await inference_service.retry(
+        db, run=run, user=current_user, callback_base_url=callback_base_url
+    )
+
+
+@router.post("/runs/{run_id}/accept", response_model=InferenceRunOut)
+async def accept_run(
+    run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    run = await inference_service.get_or_404(db, run_id=run_id, user=current_user)
+    upload = await upload_service.get_or_404(db, upload_id=run.upload_id)
+    await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+    return await inference_service.accept(db, run=run, user=current_user)
+
+
+@router.post("/runs/{run_id}/reject", response_model=InferenceRunOut)
+async def reject_run(
+    run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    run = await inference_service.get_or_404(db, run_id=run_id, user=current_user)
+    upload = await upload_service.get_or_404(db, upload_id=run.upload_id)
+    await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
+    return await inference_service.reject(db, run=run, user=current_user)

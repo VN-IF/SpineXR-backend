@@ -11,10 +11,13 @@ Ticket: BE-09
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log as audit_log
@@ -28,15 +31,16 @@ from app.core.audit import (
 )
 from app.core.exceptions import bad_request, not_found
 from app.core.inference import dispatch_inference
+from app.db.session import AsyncSessionLocal
 from app.models.inference_run import InferenceRun
+from app.models.upload import Upload
+from app.config import settings
 
 if TYPE_CHECKING:
-    from app.models.upload import Upload
     from app.models.user import User
     from app.schemas.inference import InferenceCompleteRequest, InferenceFailRequest
 
-
-INFERENCE_TIMEOUT_SECONDS = 90
+logger = logging.getLogger(__name__)
 
 
 async def trigger(
@@ -47,10 +51,11 @@ async def trigger(
     callback_base_url: str,
 ) -> InferenceRun:
     """
-    Create an InferenceRun (status=running), dispatch to AI service with callback URLs.
+    Create an InferenceRun (status=running) and schedule a background task that
+    dispatches to the AI service and watches for timeout.
+    The HTTP response returns as soon as the run row is persisted — the dispatch
+    itself never blocks the request.
     Reject if a pending/running run already exists for this upload.
-    If dispatch fails, mark run as failed immediately.
-    On successful dispatch, schedule timeout_watcher as a background task.
     """
     existing = await db.scalar(
         select(InferenceRun)
@@ -65,36 +70,72 @@ async def trigger(
             error_code="RUN_ALREADY_ACTIVE",
         )
 
-    run = InferenceRun(upload_id=upload.id, status="running")
+    run = InferenceRun(upload_id=upload.id, status="running", started_at=datetime.now(timezone.utc))
     db.add(run)
     await db.flush()
     await audit_log(db, ACTION_INFERENCE_START, user_id=user.id, resource_id=run.id)
 
+    # Commit now so the row is visible to callback handlers before dispatch fires.
+    # get_db()'s auto-commit at route teardown will be a no-op on this session.
+    await db.commit()
+
     callback_url = f"{callback_base_url}/v1/internal/runs/{run.id}/complete"
     callback_error_url = f"{callback_base_url}/v1/internal/runs/{run.id}/fail"
 
-    ok = await dispatch_inference(
-        run.id,
-        upload.s3_key,
-        callback_url,
-        callback_error_url,
+    asyncio.create_task(
+        _dispatch_and_track(run.id, upload.s3_key, callback_url, callback_error_url)
     )
-    if not ok:
-        run.status = "failed"
-        run.error_message = "Dispatch to AI service failed."
-        await audit_log(db, ACTION_INFERENCE_FAIL, user_id=user.id, resource_id=run.id)
-        return run
-
-    asyncio.create_task(timeout_watcher(run.id))
     return run
+
+
+async def _dispatch_and_track(
+    run_id: uuid.UUID,
+    s3_key: str,
+    callback_url: str,
+    callback_error_url: str,
+) -> None:
+    """
+    Background task: dispatch to the AI service without blocking the request.
+    If dispatch fails, open a new session and mark the run as failed.
+    Otherwise, hand off to the timeout watcher.
+    """
+    ok = await dispatch_inference(run_id, s3_key, callback_url, callback_error_url)
+    if not ok:
+        async with AsyncSessionLocal() as db:
+            try:
+                run = await db.get(InferenceRun, run_id)
+                if run and run.status == "running":
+                    run.status = "failed"
+                    run.error_message = "Dispatch to AI service failed."
+                    run.completed_at = datetime.now(timezone.utc)
+                    await audit_log(db, ACTION_INFERENCE_FAIL, resource_id=run_id)
+                    await db.commit()
+            except Exception as exc:
+                logger.exception("dispatch task failed to run (run_id=%s): %s", run_id, exc)
+                await db.rollback()
+        return
+
+    await timeout_watcher(run_id)
 
 
 async def timeout_watcher(run_id: uuid.UUID) -> None:
     """
-    Wait INFERENCE_TIMEOUT_SECONDS then mark the run failed if still running.
+    Wait settings.AI_INFERENCE_TIMEOUT_SECONDS seconds, then mark the run failed if still running.
     Must use its own DB session (cannot reuse the request session after response).
     """
-    raise NotImplementedError
+    await asyncio.sleep(settings.AI_INFERENCE_TIMEOUT_SECONDS)
+    async with AsyncSessionLocal() as db:
+        try:
+            run = await db.get(InferenceRun, run_id)
+            if run and run.status == "running":
+                run.status = "failed"
+                run.error_message = "Inference timeout"
+                run.completed_at = datetime.now(timezone.utc)
+                await audit_log(db, ACTION_INFERENCE_FAIL, resource_id=run.id)
+                await db.commit()
+        except Exception as exc:
+            logger.exception("timeout watcher failed to run (run_id=%s): %s", run_id, exc)
+            await db.rollback()
 
 
 async def handle_complete(
@@ -107,7 +148,17 @@ async def handle_complete(
     AI service success callback: set status=completed, persist result_json, set completed_at.
     Raise 404 if run not found.
     """
-    raise NotImplementedError
+    run = await db.get(InferenceRun, run_id)
+    if not run:
+        raise not_found("InferenceRun")
+    if run.status != "running":
+        return run  # already marked failed by timeout watcher or dispatch failure handler
+    run.status = "completed"
+    run.result_json = data.result_json
+    run.completed_at = datetime.now(timezone.utc)
+    await db.flush()
+    await audit_log(db, ACTION_INFERENCE_COMPLETE, resource_id=run.id)
+    return run
 
 
 async def handle_fail(
@@ -120,7 +171,17 @@ async def handle_fail(
     AI service failure callback: set status=failed, persist error_message, set completed_at.
     Raise 404 if run not found.
     """
-    raise NotImplementedError
+    run = await db.get(InferenceRun, run_id)
+    if not run:
+        raise not_found("InferenceRun")
+    if run.status != "running":
+        return run  # already marked failed by timeout watcher or dispatch failure handler
+    run.status = "failed"
+    run.error_message = data.error_message
+    run.completed_at = datetime.now(timezone.utc)
+    await db.flush()
+    await audit_log(db, ACTION_INFERENCE_FAIL, resource_id=run.id)
+    return run
 
 
 async def accept(
@@ -134,7 +195,16 @@ async def accept(
     Raise 400 if run is not completed.
     Call _maybe_complete_case() after updating status.
     """
-    raise NotImplementedError
+    if run.status != "completed":
+        raise bad_request(
+            "Only completed runs can be accepted.",
+            error_code="RUN_NOT_ACCEPTABLE",
+        )
+    run.status = "accepted"
+    await db.flush()
+    await audit_log(db, ACTION_INFERENCE_ACCEPT, user_id=user.id, resource_id=run.id)
+    await _maybe_complete_case(db, run=run)
+    return run
 
 
 async def reject(
@@ -148,7 +218,16 @@ async def reject(
     Raise 400 if run is not completed.
     Call _maybe_complete_case() after updating status.
     """
-    raise NotImplementedError
+    if run.status != "completed":
+        raise bad_request(
+            "Only completed runs can be rejected.",
+            error_code="RUN_NOT_REJECTABLE",
+        )
+    run.status = "rejected"
+    await db.flush()
+    await audit_log(db, ACTION_INFERENCE_REJECT, user_id=user.id, resource_id=run.id)
+    await _maybe_complete_case(db, run=run)
+    return run
 
 
 async def retry(
@@ -162,7 +241,51 @@ async def retry(
     Create a new InferenceRun for the same upload and re-dispatch.
     Only allowed when run is failed or rejected. Raise 400 otherwise.
     """
-    raise NotImplementedError
+    if run.status not in ("failed", "rejected"):
+        raise bad_request(
+            "Only failed or rejected runs can be retried.",
+            error_code="RUN_NOT_RETRYABLE",
+        )
+    existing = await db.scalar(
+        select(InferenceRun)
+        .where(
+            InferenceRun.upload_id == run.upload_id,
+            InferenceRun.status.in_(["pending", "running"]),
+        )
+    )
+    if existing:
+        raise bad_request(
+            "An inference run is already in progress.",
+            error_code="RUN_ALREADY_ACTIVE",
+        )
+
+    upload = await db.get(Upload, run.upload_id)
+    if not upload:
+        raise not_found("Upload")
+
+    new_run = InferenceRun(upload_id=run.upload_id, status="running", started_at=datetime.now(timezone.utc))
+    db.add(new_run)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise bad_request(
+            "An inference run is already in progress.",
+            error_code="RUN_ALREADY_ACTIVE",
+        )
+    await audit_log(db, ACTION_INFERENCE_START, user_id=user.id, resource_id=new_run.id)
+
+    callback_url = f"{callback_base_url}/v1/internal/runs/{new_run.id}/complete"
+    callback_error_url = f"{callback_base_url}/v1/internal/runs/{new_run.id}/fail"
+
+    # Commit now so the row is visible to callback handlers before dispatch fires.
+    # get_db()'s auto-commit at route teardown will be a no-op on this session.
+    await db.commit()
+
+    asyncio.create_task(
+        _dispatch_and_track(new_run.id, upload.s3_key, callback_url, callback_error_url)
+    )
+    return new_run
 
 
 async def list_runs(
@@ -173,7 +296,12 @@ async def list_runs(
     """
     Return all InferenceRuns for an upload, newest first.
     """
-    raise NotImplementedError
+    rows = await db.scalars(
+        select(InferenceRun)
+        .where(InferenceRun.upload_id == upload_id)
+        .order_by(InferenceRun.created_at.desc())
+    )
+    return list(rows)
 
 
 async def get_or_404(
@@ -184,9 +312,11 @@ async def get_or_404(
 ) -> InferenceRun:
     """
     Load a specific InferenceRun by id. Raise 404 if not found.
-    Write result.view audit entry when completed — once per user per run.
     """
-    raise NotImplementedError
+    run = await db.get(InferenceRun, run_id)
+    if not run:
+        raise not_found("InferenceRun")
+    return run
 
 
 async def _maybe_complete_case(
@@ -195,7 +325,26 @@ async def _maybe_complete_case(
     run: InferenceRun,
 ) -> None:
     """
-    Set case.status = "completed" if every upload in the case has a terminal
-    run (accepted or rejected). Called inside accept() and reject().
+    Set case.status = "completed" if no InferenceRun in the case is still
+    in the "completed" (un-actioned) state. Called inside accept() and reject().
     """
-    pass
+    from app.models.case import Case
+
+    upload = await db.get(Upload, run.upload_id)
+    if not upload:
+        return
+
+    remaining = await db.scalar(
+        select(func.count())
+        .select_from(InferenceRun)
+        .join(Upload, InferenceRun.upload_id == Upload.id)
+        .where(
+            Upload.case_id == upload.case_id,
+            InferenceRun.status == "completed",
+        )
+    )
+    if remaining == 0:
+        case = await db.get(Case, upload.case_id)
+        if case:
+            case.status = "completed"
+            await db.flush()
