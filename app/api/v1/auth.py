@@ -9,10 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
 from app.config import settings
-from app.core.ratelimit import LOGIN_LIMIT, PASSWORD_RESET_LIMIT, limiter
+from app.core.ratelimit import (
+    INVITE_ACCEPT_LIMIT,
+    LOGIN_LIMIT,
+    PASSWORD_RESET_LIMIT,
+    limiter,
+)
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
+    InviteAcceptRequest,
     LoginRequest,
     LogoutRequest,
     MessageResponse,
@@ -92,3 +98,14 @@ async def password_reset_confirm(
 ) -> MessageResponse:
     await auth_service.confirm_password_reset(db, token=body.token, new_password=body.new_password)
     return MessageResponse(message="Password reset successful.")
+
+
+@router.post("/invite/accept", response_model=MessageResponse)
+@limiter.limit(INVITE_ACCEPT_LIMIT)
+async def invite_accept(
+    request: Request,
+    body: InviteAcceptRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    await auth_service.accept_invite(db, token=body.token, password=body.password)
+    return MessageResponse(message="Invitation accepted. You can now log in.")

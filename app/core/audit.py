@@ -28,6 +28,10 @@ ACTION_INFERENCE_ACCEPT = "inference.accept"
 ACTION_INFERENCE_REJECT = "inference.reject"
 ACTION_RESULT_VIEW = "result.view"
 ACTION_NOTE_UPDATE = "note.update"
+ACTION_USER_INVITE = "user.invite"
+ACTION_USER_ROLE_UPDATE = "user.role_update"
+ACTION_USER_DEACTIVATE = "user.deactivate"
+ACTION_USER_ACTIVATE = "user.activate"
 
 
 async def log(

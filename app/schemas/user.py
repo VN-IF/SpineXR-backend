@@ -5,10 +5,11 @@ Pydantic schemas for User-related API requests and responses.
 Used by: admin.py (user management endpoints).
 """
 
+import re
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class UserOut(BaseModel):
@@ -27,8 +28,15 @@ class UserOut(BaseModel):
 class UserInviteRequest(BaseModel):
     """Body for POST /v1/admin/users – invite a new user."""
 
-    email: EmailStr
+    email: str
     full_name: str = Field(..., min_length=1, max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def email_must_be_valid(cls, v: str) -> str:
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
+            raise ValueError("Invalid email address.")
+        return v.lower()
 
 
 class UserUpdateRoleRequest(BaseModel):
