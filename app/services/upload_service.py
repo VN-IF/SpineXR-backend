@@ -13,14 +13,19 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
+from app import db
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log as audit_log
 from app.core.audit import ACTION_UPLOAD_CREATE, ACTION_UPLOAD_DELETE
-from app.core.exceptions import bad_request, not_found
+from app.core.exceptions import bad_request, not_found, bad_gateway
 from app.core import storage
 from app.models.upload import Upload
+
+import asyncio
+from app.core import dicom
+
 
 if TYPE_CHECKING:
     from app.models.case import Case
@@ -143,6 +148,34 @@ async def confirm(
             error_code="S3_OBJECT_MISSING",
         )
     upload.status = "ready"
+    if upload.file_type == "dicom":
+        try:
+            raw_bytes = await asyncio.to_thread(storage.get_object_bytes, upload.s3_key)
+            clean_bytes, preview_bytes = await asyncio.to_thread(dicom.process, raw_bytes)
+        except dicom.InvalidDicomError as exc:
+            raise bad_request(str(exc), error_code="INVALID_DICOM")
+        except Exception as exc:
+            raise bad_gateway(
+                f"DICOM download or parsing failed: {exc}",
+                error_code="DICOM_PROCESSING_FAILED",
+            )
+
+        try:
+            await asyncio.to_thread(
+                storage.put_object, upload.s3_key, clean_bytes, "application/dicom"
+            )
+            if preview_bytes is not None:
+                preview_key = storage.build_preview_s3_key(upload.case_id, upload.id)
+                await asyncio.to_thread(
+                    storage.put_object, preview_key, preview_bytes, "image/png"
+                )
+                upload.preview_s3_key = preview_key
+        except Exception as exc:
+            raise bad_gateway(
+                f"DICOM re-upload to S3 failed: {exc}",
+                error_code="DICOM_PROCESSING_FAILED",
+            )
+
     await db.flush()
     return upload
 
