@@ -13,7 +13,6 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from app import db
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -156,7 +155,7 @@ async def confirm(
             raise bad_request(str(exc), error_code="INVALID_DICOM")
         except Exception as exc:
             raise bad_gateway(
-                f"DICOM download or parsing failed: {exc}",
+                f"DICOM processing failed: {exc}",
                 error_code="DICOM_PROCESSING_FAILED",
             )
 

@@ -20,6 +20,6 @@ pytest-asyncio==0.23.6
 ruff==0.4.4
 
 # For DICOM processing
-pydicom
-numpy
-Pillow
+pydicom==2.4.4
+numpy==1.26.4
+Pillow==10.3.0
