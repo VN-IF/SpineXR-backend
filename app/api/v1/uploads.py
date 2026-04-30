@@ -54,7 +54,7 @@ from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
-from app.core.ratelimit import limiter, UPLOAD_LIMIT
+from app.core.ratelimit import limiter, UPLOAD_LIMIT, get_upload_rate_limit_key
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.upload import PresignRequest, PresignResponse, UploadConfirmRequest, UploadOut, PreviewUrlResponse
@@ -69,7 +69,7 @@ uploads_router = APIRouter(prefix="/uploads", tags=["uploads"])
     response_model=PresignResponse,
     status_code=status.HTTP_201_CREATED,
 )
-@limiter.limit(UPLOAD_LIMIT)
+@limiter.limit(UPLOAD_LIMIT, key_func=get_upload_rate_limit_key)
 async def presign_upload(
     request: Request,
     case_id: uuid.UUID,

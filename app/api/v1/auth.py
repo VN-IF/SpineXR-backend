@@ -4,7 +4,8 @@ app/api/v1/auth.py
 Authentication endpoints: login, token refresh, logout.
 """
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from slowapi.util import get_remote_address
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
@@ -13,7 +14,9 @@ from app.core.ratelimit import (
     INVITE_ACCEPT_LIMIT,
     LOGIN_LIMIT,
     PASSWORD_RESET_LIMIT,
+    check_login_failure_rate,
     limiter,
+    record_login_failure,
 )
 from app.db.session import get_db
 from app.models.user import User
@@ -34,15 +37,21 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/login", response_model=TokenResponse)
-@limiter.limit(LOGIN_LIMIT)
 async def login(
     request: Request,
     body: LoginRequest,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
-    access_token, refresh_token = await auth_service.login(
-        db, email=body.email, password=body.password
-    )
+    ip = get_remote_address(request)
+    check_login_failure_rate(ip)
+    try:
+        access_token, refresh_token = await auth_service.login(
+            db, email=body.email, password=body.password
+        )
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            record_login_failure(ip)
+        raise
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,

@@ -14,7 +14,6 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pythonjsonlogger import jsonlogger
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
@@ -43,6 +42,25 @@ def _configure_logging() -> None:
 
 _configure_logging()
 logger = logging.getLogger(__name__)
+
+
+async def _rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    response = JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content={
+            "detail": {
+                "message": f"Rate limit exceeded: {exc.detail}",
+                "error_code": "RATE_LIMIT_EXCEEDED",
+            },
+        },
+    )
+    try:
+        response = request.app.state.limiter._inject_headers(
+            response, request.state.view_rate_limit
+        )
+    except Exception:
+        pass
+    return response
 
 
 # ── Lifespan ──────────────────────────────────────────────────────────────────
@@ -89,14 +107,19 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
     @app.exception_handler(Exception)
-    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         logger.exception(
             "Unhandled exception",
             extra={"path": request.url.path, "error": str(exc)},
         )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"message": "An internal error occurred.", "error_code": "INTERNAL_ERROR"},
+            content={
+                "detail": {
+                    "message": "An internal error occurred.",
+                    "error_code": "INTERNAL_ERROR",
+                },
+            },
         )
 
     # ── Health check (no auth, no rate limit) ─────────────────────────────────

@@ -3,11 +3,13 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PresignRequest(BaseModel):
-    filename: str
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    filename: str = Field(..., min_length=1, max_length=255)
 
 
 class PresignResponse(BaseModel):

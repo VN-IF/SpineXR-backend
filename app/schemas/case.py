@@ -3,16 +3,20 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CaseCreate(BaseModel):
-    patient_code: str
-    notes: str | None = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    patient_code: str = Field(..., max_length=50)
+    notes: str | None = Field(None, max_length=5000)
 
 
 class CaseUpdateNotes(BaseModel):
-    notes: str | None = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    notes: str | None = Field(None, max_length=5000)
 
 
 class CaseOut(BaseModel):

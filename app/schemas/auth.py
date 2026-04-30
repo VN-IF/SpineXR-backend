@@ -6,22 +6,23 @@ Request/response schemas for authentication endpoints.
 
 import re
 
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class RegisterRequest(BaseModel):
-    email: EmailStr
-    full_name: str
-    password: str
+    email: EmailStr = Field(..., max_length=254)
+    full_name: str = Field(..., min_length=1, max_length=255)
+    password: str = Field(..., min_length=8, max_length=128)
 
 
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    email: str = Field(..., max_length=254)
+    password: str = Field(..., max_length=128)
 
     @field_validator("email")
     @classmethod
     def email_must_be_valid(cls, v: str) -> str:
+        v = v.strip()
         if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
             raise ValueError("Invalid email address.")
         return v.lower()
@@ -43,19 +44,20 @@ class LogoutRequest(BaseModel):
 
 
 class PasswordResetRequest(BaseModel):
-    email: str
+    email: str = Field(..., max_length=254)
 
     @field_validator("email")
     @classmethod
     def email_must_be_valid(cls, v: str) -> str:
+        v = v.strip()
         if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
             raise ValueError("Invalid email address.")
         return v.lower()
 
 
 class PasswordResetConfirm(BaseModel):
-    token: str
-    new_password: str
+    token: str = Field(..., max_length=2048)
+    new_password: str = Field(..., max_length=128)
 
     @field_validator("new_password")
     @classmethod
