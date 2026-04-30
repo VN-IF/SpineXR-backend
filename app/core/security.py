@@ -96,3 +96,33 @@ def verify_password_reset_token(token: str) -> str:
         raise ValueError("INVALID_RESET_TOKEN")
 
     return payload["sub"]
+
+
+def create_invite_token(user_id: str) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user_id,
+        "purpose": "invite",
+        "iat": now,
+        "exp": now + timedelta(days=7),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def verify_invite_token(token: str) -> str:
+    """Return user_id if valid. Raise ValueError("INVITE_TOKEN_EXPIRED") or ValueError("INVALID_INVITE_TOKEN")."""
+    try:
+        payload = jwt.decode(
+            token,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except jwt.ExpiredSignatureError:
+        raise ValueError("INVITE_TOKEN_EXPIRED")
+    except jwt.InvalidTokenError:
+        raise ValueError("INVALID_INVITE_TOKEN")
+
+    if payload.get("purpose") != "invite" or "sub" not in payload:
+        raise ValueError("INVALID_INVITE_TOKEN")
+
+    return payload["sub"]

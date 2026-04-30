@@ -26,6 +26,7 @@ from app.core.security import (
     create_password_reset_token,
     create_refresh_token,
     hash_password,
+    verify_invite_token,
     verify_password,
     verify_password_reset_token,
 )
@@ -159,4 +160,37 @@ async def confirm_password_reset(
         .where(RefreshToken.user_id == user.id, RefreshToken.revoked == False)  # noqa: E712
         .values(revoked=True)
     )
+    await db.flush()
+
+
+async def accept_invite(
+    db: AsyncSession,
+    *,
+    token: str,
+    password: str,
+) -> None:
+    """
+    Validate an invite JWT and set the new user's password for the first time.
+
+    Raises 400 if the token is invalid or expired.
+    """
+    try:
+        user_id = verify_invite_token(token)
+    except ValueError as exc:
+        code = str(exc)
+        msg = (
+            "Invite token has expired."
+            if code == "INVITE_TOKEN_EXPIRED"
+            else "Invalid or expired invite token."
+        )
+        raise bad_request(msg, error_code=code)
+
+    user = await db.get(User, uuid.UUID(user_id))
+    if not user or not user.is_active:
+        raise bad_request(
+            "Invalid or expired invite token.",
+            error_code="INVALID_INVITE_TOKEN",
+        )
+
+    user.hashed_password = hash_password(password)
     await db.flush()
