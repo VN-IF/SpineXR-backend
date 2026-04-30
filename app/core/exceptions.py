@@ -44,3 +44,6 @@ def unprocessable(detail: str, error_code: str = "UNPROCESSABLE") -> HTTPExcepti
 
 def conflict(detail: str, error_code: str = "CONFLICT") -> HTTPException:
     return _exc(status.HTTP_409_CONFLICT, detail, error_code)
+
+def bad_gateway(detail: str, error_code: str = "BAD_GATEWAY") -> HTTPException:
+    return _exc(status.HTTP_502_BAD_GATEWAY, detail, error_code)
