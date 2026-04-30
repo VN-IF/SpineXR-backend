@@ -10,6 +10,7 @@ Ticket: BE-ADMIN
 
 from __future__ import annotations
 
+import logging
 import secrets
 import uuid
 from typing import TYPE_CHECKING
@@ -35,7 +36,6 @@ from app.models.user import User
 if TYPE_CHECKING:
     from app.schemas.user import UserInviteRequest, UserUpdateRoleRequest
 
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +191,13 @@ async def update_role(
             )
 
     if old_role == new_role:
+        await audit_log(
+            db,
+            ACTION_USER_ROLE_UPDATE,
+            user_id=current_user.id,
+            resource_id=user.id,
+            metadata={"from": old_role, "to": new_role},
+        )
         return user
 
     user.role = new_role
