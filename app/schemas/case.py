@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 
 class CaseCreate(BaseModel):
-    patient_code: str | None = None
+    patient_code: str
     notes: str | None = None
 
 
