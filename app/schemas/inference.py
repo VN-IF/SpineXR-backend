@@ -19,6 +19,22 @@ class InferenceRunOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class InferenceRunSummary(BaseModel):
+    """
+    Lightweight projection of InferenceRun used as `latest_run` on UploadOut.
+    Intentionally omits `result_json` so list-upload responses stay small;
+    the full result is fetched via GET /v1/runs/{run_id}.
+    """
+
+    id: uuid.UUID
+    status: str
+    error_message: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
 class InferenceCompleteRequest(BaseModel):
     result_json: dict
 

@@ -5,6 +5,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.inference import InferenceRunSummary
+
 
 class PresignRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -38,5 +40,6 @@ class UploadOut(BaseModel):
     status: str
     uploaded_at: datetime
     preview_url: str | None = None
+    latest_run: InferenceRunSummary | None = None
 
     model_config = {"from_attributes": True}
