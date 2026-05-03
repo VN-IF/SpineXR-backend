@@ -14,6 +14,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 
+def tombstone_value(value: str, *, max_len: int, when: datetime | None = None) -> str:
+    """
+    Return `value` with a UTC timestamp suffix appended (`_del_YYYYMMDDHHMMSS`).
+
+    Used to free a globally-unique field on a row that is being soft-deleted,
+    so a new active row can take over the original value. The original portion
+    is truncated as needed so the result fits within `max_len`.
+    """
+    suffix = f"_del_{(when or datetime.now(timezone.utc)).strftime('%Y%m%d%H%M%S')}"
+    max_orig = max(0, max_len - len(suffix))
+    return f"{value[:max_orig]}{suffix}"
+
+
 class SoftDeleteMixin:
     """
     Adds a `deleted_at` column and a `soft_delete(db)` method that cascades to

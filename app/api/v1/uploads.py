@@ -133,7 +133,6 @@ async def get_upload(
 ):
     upload = await upload_service.get_or_404(db, upload_id=upload_id)
     await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
-    upload.preview_url = upload_service.resolve_preview_url(upload)
     return upload
 
 

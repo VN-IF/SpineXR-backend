@@ -179,6 +179,7 @@ async def confirm(
             )
 
     await db.flush()
+    upload.preview_url = resolve_preview_url(upload)
     return upload
 
 
@@ -213,8 +214,8 @@ async def list_uploads(
     case_id: uuid.UUID,
 ) -> list[Upload]:
     """
-    Return all uploads for a case (not deleted), each with `latest_run`
-    populated as a transient attribute (None when the upload has no runs).
+    Return all uploads for a case (not deleted), each with `latest_run` and
+    `preview_url` populated as transient attributes (None when not available).
     """
     rows = await db.scalars(
         select(Upload)
@@ -223,6 +224,8 @@ async def list_uploads(
     )
     uploads = list(rows)
     await _attach_latest_runs(db, uploads)
+    for upload in uploads:
+        upload.preview_url = resolve_preview_url(upload)
     return uploads
 
 
@@ -234,7 +237,8 @@ async def get_or_404(
 ) -> Upload:
     """
     Load an Upload by id.  Optionally filter by case_id.  Raise 404 if not found.
-    The returned upload has `latest_run` populated (None when no run exists).
+    The returned upload has `latest_run` and `preview_url` populated (None when
+    not available).
     """
     q = select(Upload).where(Upload.id == upload_id, Upload.deleted_at.is_(None))
     if case_id is not None:
@@ -243,6 +247,7 @@ async def get_or_404(
     if not upload:
         raise not_found("Upload")
     await _attach_latest_runs(db, [upload])
+    upload.preview_url = resolve_preview_url(upload)
     return upload
 
 

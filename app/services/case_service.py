@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import log as audit_log
 from app.core.audit import ACTION_CASE_CREATE, ACTION_NOTE_UPDATE
 from app.core.exceptions import conflict, forbidden, not_found
+from app.models._mixins import tombstone_value
 from app.models.case import Case
 from app.models.upload import Upload
 
@@ -137,11 +138,18 @@ async def update(
     return case
 
 
+_PATIENT_CODE_MAX_LEN = 50
+
+
 async def soft_delete(
     db: AsyncSession,
     *,
     case: Case,
     user: User,
 ) -> None:
+    if case.patient_code is not None:
+        case.patient_code = tombstone_value(
+            case.patient_code, max_len=_PATIENT_CODE_MAX_LEN
+        )
     await case.soft_delete(db)
     await db.flush()
