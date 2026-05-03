@@ -15,11 +15,12 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log as audit_log
 from app.core.audit import ACTION_CASE_CREATE, ACTION_NOTE_UPDATE
-from app.core.exceptions import forbidden, not_found
+from app.core.exceptions import conflict, forbidden, not_found
 from app.models.case import Case
 from app.models.upload import Upload
 
@@ -81,9 +82,25 @@ async def create(
     owner: User,
     data: CaseCreate,
 ) -> Case:
+    existing = await db.scalar(
+        select(Case.id).where(Case.patient_code == data.patient_code)
+    )
+    if existing is not None:
+        raise conflict(
+            "A case with this patient code already exists.",
+            error_code="PATIENT_CODE_TAKEN",
+        )
+
     case = Case(created_by=owner.id, **data.model_dump())
     db.add(case)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise conflict(
+            "A case with this patient code already exists.",
+            error_code="PATIENT_CODE_TAKEN",
+        )
     await audit_log(db, ACTION_CASE_CREATE, user_id=owner.id, resource_id=case.id)
     case.upload_count = 0  # type: ignore[attr-defined]
     return case
