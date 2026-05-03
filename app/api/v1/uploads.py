@@ -107,7 +107,10 @@ async def confirm_upload(
         upload_id=body.upload_id,
     )
     callback_base_url = str(request.base_url).rstrip("/")
-    await inference_service.trigger(db, upload=upload, user=current_user, callback_base_url=callback_base_url)
+    run = await inference_service.trigger(
+        db, upload=upload, user=current_user, callback_base_url=callback_base_url
+    )
+    upload.latest_run = run
     return upload
 
 

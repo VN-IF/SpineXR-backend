@@ -20,6 +20,7 @@ from app.core.audit import log as audit_log
 from app.core.audit import ACTION_UPLOAD_CREATE, ACTION_UPLOAD_DELETE
 from app.core.exceptions import bad_request, not_found, bad_gateway
 from app.core import storage
+from app.models.inference_run import InferenceRun
 from app.models.upload import Upload
 
 import asyncio
@@ -27,6 +28,8 @@ from app.core import dicom
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from app.models.case import Case
     from app.models.user import User
     from app.schemas.upload import PresignRequest, PresignResponse, UploadConfirmRequest
@@ -179,20 +182,48 @@ async def confirm(
     return upload
 
 
+async def _attach_latest_runs(
+    db: AsyncSession,
+    uploads: Iterable[Upload],
+) -> None:
+    """
+    Populate the transient `latest_run` attribute on each upload with its most
+    recent InferenceRun (by created_at), or None if no run exists. Uses a single
+    `SELECT DISTINCT ON (upload_id)` query regardless of how many uploads are
+    passed in, so callers stay free of N+1 fan-out.
+    """
+    upload_list = list(uploads)
+    upload_ids = [u.id for u in upload_list]
+    latest_by_upload: dict[uuid.UUID, InferenceRun] = {}
+    if upload_ids:
+        rows = await db.scalars(
+            select(InferenceRun)
+            .where(InferenceRun.upload_id.in_(upload_ids))
+            .order_by(InferenceRun.upload_id, InferenceRun.created_at.desc())
+            .distinct(InferenceRun.upload_id)
+        )
+        latest_by_upload = {r.upload_id: r for r in rows}
+    for upload in upload_list:
+        upload.latest_run = latest_by_upload.get(upload.id)
+
+
 async def list_uploads(
     db: AsyncSession,
     *,
     case_id: uuid.UUID,
 ) -> list[Upload]:
     """
-    Return all uploads for a case (not deleted).
+    Return all uploads for a case (not deleted), each with `latest_run`
+    populated as a transient attribute (None when the upload has no runs).
     """
     rows = await db.scalars(
         select(Upload)
         .where(Upload.case_id == case_id, Upload.deleted_at.is_(None))
         .order_by(Upload.uploaded_at.desc())
     )
-    return list(rows)
+    uploads = list(rows)
+    await _attach_latest_runs(db, uploads)
+    return uploads
 
 
 async def get_or_404(
@@ -203,6 +234,7 @@ async def get_or_404(
 ) -> Upload:
     """
     Load an Upload by id.  Optionally filter by case_id.  Raise 404 if not found.
+    The returned upload has `latest_run` populated (None when no run exists).
     """
     q = select(Upload).where(Upload.id == upload_id, Upload.deleted_at.is_(None))
     if case_id is not None:
@@ -210,6 +242,7 @@ async def get_or_404(
     upload = await db.scalar(q)
     if not upload:
         raise not_found("Upload")
+    await _attach_latest_runs(db, [upload])
     return upload
 
 

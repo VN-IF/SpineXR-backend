@@ -9,12 +9,13 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+from app.models._mixins import SoftDeleteMixin
 
 if TYPE_CHECKING:
     from app.models.upload import Upload
 
 
-class InferenceRun(Base):
+class InferenceRun(SoftDeleteMixin, Base):
     __tablename__ = "inference_runs"
 
     id: Mapped[uuid.UUID] = mapped_column(
