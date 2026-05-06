@@ -26,6 +26,9 @@
 - **Database**: Use SQLAlchemy 2.0 async patterns via `db: AsyncSession`.
 - **Schemas**: Use Pydantic V2 models in `app/schemas/`.
 - **Auth**: **Implemented**. JWT Bearer via `app/api/deps.py` — `get_current_user()` verifies HS256 access token, `get_current_active_user()` additionally checks `is_active`. The `DEV_USER` constant is kept only for test fixtures. Do not revert to the stub.
+- **Authz response convention**:
+  - **403 FORBIDDEN** — endpoint-level denial: the user is authenticated but not allowed to use this endpoint at all (e.g. doctor hitting `/v1/admin/*`, deactivated account). The endpoint exists; the user just can't use it. There's no resource-existence to leak.
+  - **404 NOT_FOUND** — resource-level denial: the user requested a specific resource owned by someone else (e.g. doctor B requesting doctor A's case, run, or upload). Return 404 — identical to "doesn't exist" — so the API does not leak which IDs are real. Cross-user access attempts must be logged at WARNING with `user_id`, `resource_id`, and owner id for forensics. Single point of enforcement: `case_service.get_or_404` (uploads and runs reach it via the run → upload → case chain).
 
 ## Core Data Flow
 - **Upload flow**: Frontend requests presigned POST URL → uploads directly to S3 → confirms to backend → backend creates `InferenceRun` → dispatches to AI service (Modal.com)

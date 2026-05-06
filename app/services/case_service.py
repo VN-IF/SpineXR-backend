@@ -10,6 +10,7 @@ Ticket: BE-CASES
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
@@ -21,6 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import log as audit_log
 from app.core.audit import ACTION_CASE_CREATE, ACTION_NOTE_UPDATE
 from app.core.exceptions import conflict, forbidden, not_found
+
+logger = logging.getLogger(__name__)
 from app.models._mixins import tombstone_value
 from app.models.case import Case
 from app.models.upload import Upload
@@ -117,7 +120,13 @@ async def get_or_404(
     if not case or case.deleted_at is not None:
         raise not_found("Case")
     if user.role != "admin" and case.created_by != user.id:
-        raise forbidden("You do not have access to this case.")
+        # Return 404 (not 403) so we don't leak the existence of cases owned by
+        # other doctors. The authz failure is logged server-side for forensics.
+        logger.warning(
+            "authz.case.cross_user_denied user_id=%s case_id=%s owner_id=%s",
+            user.id, case.id, case.created_by,
+        )
+        raise not_found("Case")
     await _attach_upload_counts(db, [case])
     return case
 
