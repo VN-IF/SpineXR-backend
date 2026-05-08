@@ -77,12 +77,41 @@ async def _fire_success_callback(run_id: str, callback_url: str, token: str) -> 
     log.info("Waiting %ds then calling back (success)  run_id=%s", args.delay, run_id)
     await asyncio.sleep(args.delay)
 
+    # Shape matches the FE-06 contract:
+    #   - detections (not bounding_boxes)
+    #   - bbox uses {x1,y1,x2,y2} (not {x,y,w,h})
+    #   - per-detection confidence and label
+    #   - top-level metadata: model_version, inference_time_ms,
+    #     image_width, image_height (used to scale bboxes to displayed pixels)
+    #   - labels MUST be one of the 7 VinDr-SpineXR strings; anything else
+    #     falls back to a literal display in the FE.
     payload = {
         "result_json": {
-            "findings": ["L3-L4 disc herniation"],
-            "confidence": 0.91,
-            "bounding_boxes": [
-                {"label": "herniation", "x": 120, "y": 340, "w": 60, "h": 40}
+            "model_version": "yolov8m-spinexr-v0.1",
+            "inference_time_ms": args.delay * 1000 + 240,
+            "image_width": 512,
+            "image_height": 768,
+            "detections": [
+                {
+                    "label": "Disc space narrowing",
+                    "confidence": 0.92,
+                    "bbox": {"x1": 180, "y1": 280, "x2": 320, "y2": 330},
+                },
+                {
+                    "label": "Disc space narrowing",
+                    "confidence": 0.84,
+                    "bbox": {"x1": 178, "y1": 360, "x2": 322, "y2": 408},
+                },
+                {
+                    "label": "Osteophytes",
+                    "confidence": 0.61,
+                    "bbox": {"x1": 160, "y1": 220, "x2": 200, "y2": 268},
+                },
+                {
+                    "label": "Spondylolysthesis",
+                    "confidence": 0.43,
+                    "bbox": {"x1": 190, "y1": 440, "x2": 330, "y2": 510},
+                },
             ],
         }
     }

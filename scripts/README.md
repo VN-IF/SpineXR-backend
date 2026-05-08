@@ -98,7 +98,7 @@ python3 scripts/fake_ai.py
 
 After retry + ~6s, expect:
 - `status = completed`
-- `result_json` contains `findings`, `confidence`, `bounding_boxes`
+- `result_json` contains `model_version`, `inference_time_ms`, `image_width`, `image_height`, `detections` (array with `label`, `confidence`, `bbox`)
 - `completed_at` is set
 
 `fake_ai` log will show:
