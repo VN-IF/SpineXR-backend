@@ -24,11 +24,7 @@ laptop without real AWS or Modal credentials.
    ```
 3. Verify backend can reach the script's port:
    ```bash
-   sudo docker compose exec backend python3 -c "
-   import socket
-   s = socket.socket(); s.settimeout(3)
-   s.connect(('host.docker.internal', 8001)); print('OK')
-   "
+   sudo docker compose exec backend python3 -c "import socket; s=socket.socket(); s.settimeout(3); s.connect(('host.docker.internal', 8001)); print('OK')"
    ```
    If `FAIL` → make sure `docker-compose.yml` has
    `extra_hosts: ["host.docker.internal:host-gateway"]` under the `backend`
