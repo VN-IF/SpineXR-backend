@@ -1,0 +1,93 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# Production / staging stack.
+#
+# Differences from the dev docker-compose.yml:
+#   • Backend runs the IMMUTABLE image pulled from the registry (GHCR) — no
+#     source bind-mount, no --reload. The image is built & tested in CI.
+#   • Postgres has NO host-published port (only reachable on the internal
+#     compose network) and its password comes from the environment (.env).
+#   • Caddy terminates TLS (automatic Let's Encrypt) and reverse-proxies to the
+#     backend. Only ports 80/443 are exposed to the public internet.
+#
+# Usage (ON THE SERVER, from the deploy directory holding this file + .env):
+#   docker compose -f docker-compose.prod.yml pull
+#   docker compose -f docker-compose.prod.yml run --rm backend alembic upgrade head
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# All secrets/config come from a `.env` file in the same directory — NEVER
+# committed. See deploy/env.production.example for the template.
+# ──────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── PostgreSQL 16 ─────────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: spinexr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: spinexr
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # NOTE: no `ports:` — the database is only reachable on the internal compose
+    # network, never exposed to the public internet.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spinexr -d spinexr"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          # Tune to your VPS. On a 2 GB box, lower this.
+          memory: 512M
+
+  # ── FastAPI backend ─────────────────────────────────────────────────────────
+  backend:
+    # Immutable image built & pushed by CI. IMAGE_TAG is pinned to a git SHA by
+    # the deploy workflow; defaults to `latest` for manual `docker compose up`.
+    image: ${IMAGE_NAME:?IMAGE_NAME must be set in .env}:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    # No source mount, no --reload: the container runs the baked-in CMD
+    # (uvicorn --workers 2) from the Dockerfile.
+    environment:
+      # DB host must point at the 'db' service, not localhost. The password is
+      # interpolated from the same .env that Postgres uses. Use a URL-safe
+      # (alphanumeric / hex) password to avoid breaking this URL.
+      DATABASE_URL: postgresql+asyncpg://spinexr:${POSTGRES_PASSWORD:?}@db:5432/spinexr
+    env_file:
+      - .env
+    expose:
+      - "8000"          # internal only — Caddy reaches it on the compose network
+    depends_on:
+      db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          # DICOM/numpy processing can spike — tune to your VPS.
+          memory: 1024M
+
+  # ── Caddy reverse proxy (automatic HTTPS) ─────────────────────────────────────
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # persisted TLS certs — DO NOT delete this volume
+      - caddy_config:/config
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

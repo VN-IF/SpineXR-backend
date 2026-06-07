@@ -23,6 +23,7 @@ from app.core.middleware import RequestLoggingMiddleware
 from app.core.ratelimit import limiter
 from app.db.seed import seed_database
 
+
 # ── Logging setup ─────────────────────────────────────────────────────────────
 def _configure_logging() -> None:
     handler = logging.StreamHandler()

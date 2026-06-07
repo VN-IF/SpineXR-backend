@@ -42,7 +42,7 @@ class Case(SoftDeleteMixin, Base):
         nullable=False,
     )
 
-    creator: Mapped["User"] = relationship(back_populates="cases")
-    uploads: Mapped[list["Upload"]] = relationship(
+    creator: Mapped[User] = relationship(back_populates="cases")
+    uploads: Mapped[list[Upload]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )

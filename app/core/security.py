@@ -4,7 +4,7 @@ app/core/security.py  –  Cryptographic helpers for JWT-based auth.
 
 import hashlib
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 import jwt
@@ -22,7 +22,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 def create_access_token(subject: str, role: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "sub": subject,
         "role": role,
@@ -64,12 +64,12 @@ def create_refresh_token() -> tuple[str, str, datetime]:
     """Return (raw_token, sha256_hash, expires_at). Only the hash is stored in DB."""
     raw_token = secrets.token_hex(32)
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
-    expires_at = datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    expires_at = datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
     return raw_token, token_hash, expires_at
 
 
 def create_password_reset_token(user_id: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "sub": user_id,
         "purpose": "password_reset",
@@ -99,7 +99,7 @@ def verify_password_reset_token(token: str) -> str:
 
 
 def create_invite_token(user_id: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "sub": user_id,
         "purpose": "invite",

@@ -24,6 +24,8 @@ from app.core.audit import (
     ACTION_USER_DEACTIVATE,
     ACTION_USER_INVITE,
     ACTION_USER_ROLE_UPDATE,
+)
+from app.core.audit import (
     log as audit_log,
 )
 from app.core.email import send_invite_email

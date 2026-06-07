@@ -34,16 +34,19 @@ services:
         --port 8000
         --reload
         --reload-dir /app/app
+    # NOTE: docker-compose `environment:` overrides values from `env_file:`.
+    # Anything here is forced regardless of which .env.* file is selected —
+    # keep only values that are container-network-specific (e.g. DB host = db
+    # service, not localhost). App-level toggles (APP_ENV/DEBUG/JWT/AWS/...)
+    # belong in the env file so switching files actually changes behaviour.
     environment:
-      APP_ENV: development
-      DEBUG: "true"
-      # Override DB URL to point at the 'db' service container.
+      # Override DB URL to point at the 'db' service container, not localhost.
       DATABASE_URL: postgresql+asyncpg://spinexr:spinexr@db:5432/spinexr
       # Set SEED_DATA=true in shell before running to load sample data.
-      # e.g.:  SEED_DATA=true docker compose up -d --build
+      # e.g.:  SEED_DATA=true make dev
       SEED_DATA: ${SEED_DATA:-false}
     env_file:
-      - .env
+      - ${ENV_FILE:-.env}
     ports:
       - "8000:8000"
     extra_hosts:

@@ -25,15 +25,14 @@ Design notes:
 
 from __future__ import annotations
 
+import logging
 from io import BytesIO
 
 import numpy as np
 import pydicom
 from PIL import Image
 from pydicom.dataset import Dataset
-from pydicom.errors import InvalidDicomError as _PydicomInvalidDicomError
 
-import logging
 logger = logging.getLogger(__name__)
 
 class InvalidDicomError(Exception):

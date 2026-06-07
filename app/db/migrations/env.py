@@ -12,9 +12,10 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
+import app.models  # noqa: F401 — registers all ORM models onto Base.metadata
+
 # Import Base AND all models so Alembic autogenerate can detect every table.
 from app.db.session import Base
-import app.models  # noqa: F401 — registers all ORM models onto Base.metadata
 
 # Alembic Config object for .ini file values.
 config = context.config

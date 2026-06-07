@@ -38,4 +38,4 @@ class InferenceRun(SoftDeleteMixin, Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    upload: Mapped["Upload"] = relationship(back_populates="inference_runs")
+    upload: Mapped[Upload] = relationship(back_populates="inference_runs")

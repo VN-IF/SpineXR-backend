@@ -38,7 +38,7 @@ class Upload(SoftDeleteMixin, Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    case: Mapped["Case"] = relationship(back_populates="uploads")
-    inference_runs: Mapped[list["InferenceRun"]] = relationship(
+    case: Mapped[Case] = relationship(back_populates="uploads")
+    inference_runs: Mapped[list[InferenceRun]] = relationship(
         back_populates="upload", cascade="all, delete-orphan"
     )

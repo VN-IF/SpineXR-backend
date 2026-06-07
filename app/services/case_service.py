@@ -12,21 +12,21 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.audit import log as audit_log
 from app.core.audit import ACTION_CASE_CREATE, ACTION_NOTE_UPDATE
-from app.core.exceptions import conflict, forbidden, not_found
-
-logger = logging.getLogger(__name__)
+from app.core.audit import log as audit_log
+from app.core.exceptions import conflict, not_found
 from app.models._mixins import tombstone_value
 from app.models.case import Case
 from app.models.upload import Upload
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from app.models.user import User
@@ -140,7 +140,7 @@ async def update(
 ) -> Case:
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(case, field, value)
-    case.updated_at = datetime.now(timezone.utc)
+    case.updated_at = datetime.now(UTC)
     await db.flush()
     await audit_log(db, ACTION_NOTE_UPDATE, user_id=user.id, resource_id=case.id)
     await _attach_upload_counts(db, [case])

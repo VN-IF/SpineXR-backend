@@ -12,7 +12,6 @@ from app.api.deps import get_current_active_user
 from app.config import settings
 from app.core.ratelimit import (
     INVITE_ACCEPT_LIMIT,
-    LOGIN_LIMIT,
     PASSWORD_RESET_LIMIT,
     check_login_failure_rate,
     limiter,

@@ -12,11 +12,17 @@
   - Specific file: `pytest tests/path_to_test.py`
   - Coverage: `make test-cov`
 
-## Critical Development Rules (Skeleton Phase)
-- **NO LINTING/FORMATTING**: Do not run `ruff`, `black`, `isort`, or any `make format/lint` commands.
-- **PRESERVE IMPORTS**: Do not remove unused imports or variables. They are intentional placeholders for the architectural skeleton.
-- **MANUAL CODE ONLY**: When editing, only modify the specific logic requested. Do not attempt to "optimize" or "clean up" the surrounding file. All comments, docstrings, and structure must be in english and preserved as-is.
-- **Skeleton Phase** means the foundational structure is being laid — all route/service/schema stubs must exist before being filled in.
+## Code Quality & Conventions (post-skeleton)
+The project is **complete** — the skeleton phase is over. The old "no linting /
+preserve placeholder imports" rules no longer apply.
+- **Linting/formatting is ON**: `ruff` is the linter & formatter. Use `make lint`
+  (check) and `make format` (auto-fix). CI runs `ruff check app tests` as a
+  **blocking gate** (see `.github/workflows/ci.yml`), so keep the tree lint-clean.
+- **No dead code**: remove unused imports/variables — they are no longer
+  placeholders. Ruff rule `F` enforces this.
+- **Line length**: 120 (configured in `pyproject.toml`).
+- **Scope your edits**: change the logic requested; avoid drive-by rewrites of
+  unrelated code. Comments, docstrings, and structure stay in English.
 
 ## Architecture & Patterns
 - **Layered Structure**: Maintain the strict separation of concerns:
@@ -63,6 +69,28 @@ Always check existing models before creating a migration to avoid duplicates.
   - `GET /v1/auth/me` — returns current user profile
   - `POST /v1/auth/password-reset/request` — always returns 200; sends reset email if user exists (prevents enumeration); rate-limited 5/hour
   - `POST /v1/auth/password-reset/confirm` — validates JWT (purpose=password_reset, exp 30m), updates password, revokes all refresh tokens of that user; rate-limited 5/hour
+
+## Deployment (staging & production)
+- **Dev vs prod compose are separate files.** `docker-compose.yml` is dev-only
+  (source bind-mount + `uvicorn --reload`). `docker-compose.prod.yml` runs the
+  immutable image pulled from GHCR (no mount, no reload), behind Caddy (auto-TLS).
+  Never run staging/prod from the dev compose file.
+- **Build once, promote the same image.** CI builds & pushes a SHA-tagged image;
+  the tag validated on staging is the one promoted to production. Code never runs
+  directly on a server.
+- **Pipeline** (`.github/workflows/`): `ci.yml` runs pytest on PRs/pushes (and is
+  reusable via `workflow_call`); `deploy.yml` builds → pushes to GHCR → deploys
+  over SSH. Push to `main` → staging; push tag `v*` → production (gated by the
+  `production` GitHub Environment's required reviewers).
+- **CI runs ruff** (`ruff check app tests`) as a blocking gate alongside pytest.
+- **Secrets** live in a `.env` on each server (chmod 600), never committed.
+  Templates: `deploy/env.{staging,production}.example`. DB creds, JWT, AWS, Modal
+  tokens, SMTP all come from there; `DATABASE_URL` is injected by the prod compose.
+- **DB backups**: `deploy/backup_db.sh` (pg_dump → gzip → rotate → optional S3),
+  scheduled via host cron. Restore/rollback steps in `deploy/README.md`.
+- **Manual server ops**: `make prod-pull|prod-migrate|prod-up|prod-down|prod-logs|prod-deploy`.
+- Full runbook (server bootstrap, DNS, GitHub Environments, restore, rollback):
+  `deploy/README.md`.
 
 ## Remember: Do not make any changes until you have 95% confidence in what you need to build. Ask me follow-up questions until you reach that confidence.
 

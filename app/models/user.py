@@ -38,8 +38,8 @@ class User(Base):
     )
 
     # relationships
-    refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
+    refresh_tokens: Mapped[list[RefreshToken]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
-    cases: Mapped[list["Case"]] = relationship(back_populates="creator")
-    audit_logs: Mapped[list["AuditLog"]] = relationship(back_populates="user")
+    cases: Mapped[list[Case]] = relationship(back_populates="creator")
+    audit_logs: Mapped[list[AuditLog]] = relationship(back_populates="user")

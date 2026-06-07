@@ -25,7 +25,6 @@ from pydicom.uid import ExplicitVRLittleEndian, generate_uid
 
 from app.core import dicom
 
-
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def make_dicom_bytes(

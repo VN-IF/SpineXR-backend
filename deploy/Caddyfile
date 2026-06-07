@@ -1,0 +1,22 @@
+# Caddy v2 — automatic HTTPS via Let's Encrypt.
+# DOMAIN and ACME_EMAIL are injected from the environment by docker-compose.prod.yml.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode gzip
+
+	# Reverse-proxy everything to the FastAPI backend on the internal network.
+	reverse_proxy backend:8000
+
+	# Baseline security headers.
+	header {
+		Strict-Transport-Security "max-age=31536000;"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

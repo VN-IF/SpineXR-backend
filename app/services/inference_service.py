@@ -13,28 +13,27 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.audit import log as audit_log
+from app.config import settings
 from app.core.audit import (
-    ACTION_INFERENCE_START,
+    ACTION_INFERENCE_ACCEPT,
     ACTION_INFERENCE_COMPLETE,
     ACTION_INFERENCE_FAIL,
-    ACTION_INFERENCE_ACCEPT,
     ACTION_INFERENCE_REJECT,
-    ACTION_RESULT_VIEW,
+    ACTION_INFERENCE_START,
 )
+from app.core.audit import log as audit_log
 from app.core.exceptions import bad_request, not_found
 from app.core.inference import dispatch_inference
 from app.db.session import AsyncSessionLocal
 from app.models.inference_run import InferenceRun
 from app.models.upload import Upload
-from app.config import settings
 
 if TYPE_CHECKING:
     from app.models.user import User
@@ -70,7 +69,7 @@ async def trigger(
             error_code="RUN_ALREADY_ACTIVE",
         )
 
-    run = InferenceRun(upload_id=upload.id, status="running", started_at=datetime.now(timezone.utc))
+    run = InferenceRun(upload_id=upload.id, status="running", started_at=datetime.now(UTC))
     db.add(run)
     await db.flush()
     await audit_log(db, ACTION_INFERENCE_START, user_id=user.id, resource_id=run.id)
@@ -119,7 +118,7 @@ async def _dispatch_and_track(
                 if run and run.status == "running":
                     run.status = "failed"
                     run.error_message = "Dispatch to AI service failed."
-                    run.completed_at = datetime.now(timezone.utc)
+                    run.completed_at = datetime.now(UTC)
                     await audit_log(db, ACTION_INFERENCE_FAIL, resource_id=run_id)
                     await db.commit()
             except Exception as exc:
@@ -142,7 +141,7 @@ async def timeout_watcher(run_id: uuid.UUID) -> None:
             if run and run.status == "running":
                 run.status = "failed"
                 run.error_message = "Inference timeout"
-                run.completed_at = datetime.now(timezone.utc)
+                run.completed_at = datetime.now(UTC)
                 await audit_log(db, ACTION_INFERENCE_FAIL, resource_id=run.id)
                 await db.commit()
         except Exception as exc:
@@ -170,7 +169,7 @@ async def handle_complete(
     # image_width/height, detections[…]) is dumped into the JSONB column so
     # the existing InferenceRunOut response shape is preserved.
     run.result_json = data.model_dump(mode="json")
-    run.completed_at = datetime.now(timezone.utc)
+    run.completed_at = datetime.now(UTC)
     await db.flush()
     await audit_log(db, ACTION_INFERENCE_COMPLETE, resource_id=run.id)
     return run
@@ -193,7 +192,7 @@ async def handle_fail(
         return run  # already marked failed by timeout watcher or dispatch failure handler
     run.status = "failed"
     run.error_message = data.error_message
-    run.completed_at = datetime.now(timezone.utc)
+    run.completed_at = datetime.now(UTC)
     await db.flush()
     await audit_log(db, ACTION_INFERENCE_FAIL, resource_id=run.id)
     return run
@@ -278,7 +277,7 @@ async def retry(
     if not upload:
         raise not_found("Upload")
 
-    new_run = InferenceRun(upload_id=run.upload_id, status="running", started_at=datetime.now(timezone.utc))
+    new_run = InferenceRun(upload_id=run.upload_id, status="running", started_at=datetime.now(UTC))
     db.add(new_run)
     try:
         await db.flush()

@@ -46,12 +46,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
 from app.config import settings
+from app.core.audit import ACTION_RESULT_VIEW
+from app.core.audit import log as audit_log
 from app.db.session import get_db
 from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.schemas.inference import InferenceRunOut
 from app.services import case_service, inference_service, upload_service
-from app.core.audit import log as audit_log, ACTION_RESULT_VIEW
 
 router = APIRouter(tags=["inference"])
 

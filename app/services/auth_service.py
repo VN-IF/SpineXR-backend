@@ -13,14 +13,15 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.core.exceptions import bad_request, conflict, unauthorized
+from app.core.email import send_password_reset_email
+from app.core.exceptions import bad_request, unauthorized
 from app.core.security import (
     create_access_token,
     create_password_reset_token,
@@ -30,12 +31,11 @@ from app.core.security import (
     verify_password,
     verify_password_reset_token,
 )
-from app.core.email import send_password_reset_email
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 
 if TYPE_CHECKING:
-    from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +78,7 @@ async def refresh(
     stored = await db.scalar(
         select(RefreshToken).where(RefreshToken.token_hash == token_hash)
     )
-    if not stored or stored.revoked or stored.expires_at < datetime.now(timezone.utc):
+    if not stored or stored.revoked or stored.expires_at < datetime.now(UTC):
         raise unauthorized("Invalid or expired refresh token.", error_code="INVALID_REFRESH_TOKEN")
 
     stored.revoked = True

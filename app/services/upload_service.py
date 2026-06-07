@@ -10,29 +10,25 @@ Ticket: BE-UPLOADS
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.audit import log as audit_log
+from app.core import dicom, storage
 from app.core.audit import ACTION_UPLOAD_CREATE, ACTION_UPLOAD_DELETE
-from app.core.exceptions import bad_request, not_found, bad_gateway
-from app.core import storage
+from app.core.audit import log as audit_log
+from app.core.exceptions import bad_gateway, bad_request, not_found
 from app.models.inference_run import InferenceRun
 from app.models.upload import Upload
-
-import asyncio
-from app.core import dicom
-
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from app.models.case import Case
     from app.models.user import User
-    from app.schemas.upload import PresignRequest, PresignResponse, UploadConfirmRequest
 
 
 # Allowed file extensions and their MIME types

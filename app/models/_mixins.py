@@ -6,7 +6,7 @@ Reusable ORM mixins.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import ClassVar
 
 from sqlalchemy import DateTime
@@ -22,7 +22,7 @@ def tombstone_value(value: str, *, max_len: int, when: datetime | None = None) -
     so a new active row can take over the original value. The original portion
     is truncated as needed so the result fits within `max_len`.
     """
-    suffix = f"_del_{(when or datetime.now(timezone.utc)).strftime('%Y%m%d%H%M%S')}"
+    suffix = f"_del_{(when or datetime.now(UTC)).strftime('%Y%m%d%H%M%S')}"
     max_orig = max(0, max_len - len(suffix))
     return f"{value[:max_orig]}{suffix}"
 
@@ -58,7 +58,7 @@ class SoftDeleteMixin:
     ) -> None:
         if self.deleted_at is not None:
             return
-        now = when or datetime.now(timezone.utc)
+        now = when or datetime.now(UTC)
         self.deleted_at = now
         for rel_name in self.__soft_delete_cascades__:
             children = await getattr(self.awaitable_attrs, rel_name)

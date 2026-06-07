@@ -1,11 +1,27 @@
-.PHONY: dev dev-seed stop logs shell migrate migrate-rollback migrate-history migrate-new \
-        lint format test test-cov setup setup-seed create-test-db
+.PHONY: dev dev-local dev-seed stop logs shell migrate \
+        migrate-rollback migrate-history migrate-new lint format test test-cov \
+        setup setup-seed create-test-db \
+        prod-pull prod-migrate prod-up prod-down prod-logs prod-deploy
+
+# ── Env file selector ─────────────────────────────────────────────────────────
+# Override with: make dev ENV_FILE=.env.staging
+# Or use the dev-{local,staging,prod} shortcuts below.
+ENV_FILE ?= .env
+export ENV_FILE
 
 # ── Docker Compose helpers ────────────────────────────────────────────────────
 
 ## Start the stack in the background (hot-reload enabled).
 dev:
 	docker compose up -d --build
+
+## Run the dev stack against a non-default env file (still hot-reload).
+dev-local:
+	$(MAKE) dev ENV_FILE=.env.local
+
+# NOTE: staging/production are NOT run from this dev compose file. They use the
+# immutable image via docker-compose.prod.yml — see the "Production" section
+# below and deploy/README.md.
 
 ## Start the stack and seed sample users & cases on startup.
 dev-seed:
@@ -99,3 +115,35 @@ setup-seed:
 	@echo "🚀  SpineXR backend is running at http://localhost:8000 (with sample data)"
 	@echo "📬  MailHog web UI at            http://localhost:8025"
 	@echo "📖  API docs at                  http://localhost:8000/docs"
+
+# ── Production / staging (docker-compose.prod.yml) ─────────────────────────────
+# These operate the IMMUTABLE prod stack and are meant to run ON THE SERVER from
+# the deploy directory (which holds docker-compose.prod.yml + .env). CI normally
+# drives deploys; these targets exist for manual ops & emergencies.
+# IMAGE_NAME / IMAGE_TAG are read from the server's .env (override IMAGE_TAG in
+# the shell to pin a specific image, e.g. `IMAGE_TAG=sha-abc1234 make prod-up`).
+
+PROD_COMPOSE = docker compose -f docker-compose.prod.yml
+
+## Pull the images referenced by IMAGE_NAME:IMAGE_TAG.
+prod-pull:
+	$(PROD_COMPOSE) pull
+
+## Apply DB migrations using the prod image.
+prod-migrate:
+	$(PROD_COMPOSE) run --rm backend alembic upgrade head
+
+## Start (or update) the prod stack in the background.
+prod-up:
+	$(PROD_COMPOSE) up -d
+
+## Stop the prod stack (keeps volumes/data).
+prod-down:
+	$(PROD_COMPOSE) down
+
+## Tail prod logs.
+prod-logs:
+	$(PROD_COMPOSE) logs -f
+
+## Full manual deploy: pull → migrate → up.
+prod-deploy: prod-pull prod-migrate prod-up
