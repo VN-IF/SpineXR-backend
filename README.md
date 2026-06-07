@@ -96,8 +96,9 @@ AWS, Modal, and JWT.
 | `AWS_SECRET_ACCESS_KEY` | **yes** | Corresponding secret key |
 | `AWS_REGION` | **yes** | e.g. `ap-southeast-1` |
 | `S3_BUCKET_NAME` | **yes** | Bucket name for uploads |
-| `AI_SERVICE_URL` | **yes** | Modal endpoint base URL |
-| `AI_SERVICE_TOKEN` | **yes** | Shared secret for AI callback auth |
+| `SPINEXR_AI_URL` | **yes** | Modal `/predict` endpoint URL |
+| `BACKEND_SERVICE_TOKEN` | **yes** | Bearer token backend → Modal |
+| `BACKEND_CALLBACK_TOKEN` | **yes** | Bearer token Modal → backend callback |
 | `FRONTEND_URL` | | `http://localhost:3000` (default) |
 | `SMTP_HOST` / `SMTP_PORT` | | Pre-filled for MailHog — leave as-is |
 

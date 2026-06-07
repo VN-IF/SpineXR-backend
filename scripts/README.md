@@ -15,8 +15,9 @@ laptop without real AWS or Modal credentials.
 
 1. Edit `.env`:
    ```
-   AI_SERVICE_URL=http://host.docker.internal:8001
-   AI_SERVICE_TOKEN=test-token
+   SPINEXR_AI_URL=http://host.docker.internal:8001
+   BACKEND_SERVICE_TOKEN=test-service-token
+   BACKEND_CALLBACK_TOKEN=test-callback-token
    ```
 2. Recreate backend so it picks up the new env:
    ```bash
@@ -161,8 +162,9 @@ Restore production-like defaults in `.env`:
 ```
 AI_INFERENCE_TIMEOUT_SECONDS=90
 ```
-(`AI_SERVICE_URL` / `AI_SERVICE_TOKEN` only matter when deploying for real;
-leaving them as `host.docker.internal:8001` is fine for local dev as long as
+(`SPINEXR_AI_URL` / `BACKEND_SERVICE_TOKEN` / `BACKEND_CALLBACK_TOKEN` only matter
+when deploying for real; leaving them as `host.docker.internal:8001` is fine
+for local dev as long as
 `fake_ai.py` is running.)
 
 Recreate backend one last time:

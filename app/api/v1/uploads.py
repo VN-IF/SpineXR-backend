@@ -54,6 +54,7 @@ from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
+from app.config import settings
 from app.core.ratelimit import limiter, UPLOAD_LIMIT, get_upload_rate_limit_key
 from app.db.session import get_db
 from app.models.user import User
@@ -106,7 +107,9 @@ async def confirm_upload(
         user=current_user,
         upload_id=body.upload_id,
     )
-    callback_base_url = str(request.base_url).rstrip("/")
+    callback_base_url = (
+        settings.BACKEND_PUBLIC_URL or str(request.base_url)
+    ).rstrip("/")
     run = await inference_service.trigger(
         db, upload=upload, user=current_user, callback_base_url=callback_base_url
     )

@@ -1,5 +1,11 @@
 """
-scripts/fake_ai.py — Simulates the AI inference service for manual smoke-testing.
+scripts/fake_ai.py — Simulates the Modal AI inference service for manual smoke-testing.
+
+Mirrors the real Modal contract:
+  - POST / with Authorization: Bearer {BACKEND_SERVICE_TOKEN}
+  - Runs synchronously: awaits the callback before returning {"status": "ok"|"error", "run_id": "..."}
+  - Callback POSTs use Authorization: Bearer {BACKEND_CALLBACK_TOKEN}
+  - Success body has top-level model_version/inference_time_ms/image_{width,height}/detections[]
 
 Modes:
     python scripts/fake_ai.py                  # success callback after 5s  (AC1 async dispatch)
@@ -8,8 +14,9 @@ Modes:
     python scripts/fake_ai.py --delay 10       # change callback delay
 
 One-time .env setup (then make stop && make dev):
-    AI_SERVICE_URL=http://host.docker.internal:8001
-    AI_SERVICE_TOKEN=test-token
+    SPINEXR_AI_URL=http://host.docker.internal:8001
+    BACKEND_SERVICE_TOKEN=test-service-token
+    BACKEND_CALLBACK_TOKEN=test-callback-token
 
 For AC5, also set:
     AI_INFERENCE_TIMEOUT_SECONDS=5
@@ -18,10 +25,11 @@ For AC5, also set:
 import argparse
 import asyncio
 import logging
+import os
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, Header, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 
 logging.basicConfig(
     level=logging.INFO,
@@ -50,11 +58,20 @@ parser.add_argument(
 )
 args = parser.parse_args()
 
+# Tokens shared with the backend. In real Modal these come from the
+# `spinexr-auth-{env}` secret; here they come from env so dev can override.
+SERVICE_TOKEN = os.environ.get("BACKEND_SERVICE_TOKEN", "test-service-token")
+CALLBACK_TOKEN = os.environ.get("BACKEND_CALLBACK_TOKEN", "test-callback-token")
+
 app = FastAPI(title="Fake AI")
 
 
-@app.post("/infer")
-async def infer(request: Request, x_service_token: str = Header(...)):
+@app.post("/")
+async def predict(request: Request, authorization: str = Header(...)):
+    expected = f"Bearer {SERVICE_TOKEN}"
+    if authorization != expected:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
     body = await request.json()
     run_id = body["run_id"]
     callback_url = body["callback_url"]
@@ -62,77 +79,86 @@ async def infer(request: Request, x_service_token: str = Header(...)):
 
     log.info("Job accepted   run_id=%s", run_id)
 
+    # Real Modal runs synchronously — we await the callback then return.
     if args.no_callback:
-        log.info("  no-callback mode — will NOT call back (AC5)")
-    elif args.fail_callback:
+        log.info("  no-callback mode — sleeping %ds then returning without callback (AC5)", args.delay)
+        await asyncio.sleep(args.delay)
+        return {"status": "ok", "run_id": run_id}
+
+    if args.fail_callback:
         log.info("  fail-callback mode — will call back via error URL")
-        asyncio.create_task(_fire_fail_callback(run_id, callback_error_url, x_service_token))
-    else:
-        asyncio.create_task(_fire_success_callback(run_id, callback_url, x_service_token))
+        await _fire_fail_callback(run_id, callback_error_url)
+        return {"status": "error", "run_id": run_id}
 
-    return {"accepted": True}
+    await _fire_success_callback(run_id, callback_url)
+    return {"status": "ok", "run_id": run_id}
 
 
-async def _fire_success_callback(run_id: str, callback_url: str, token: str) -> None:
+async def _fire_success_callback(run_id: str, callback_url: str) -> None:
     log.info("Waiting %ds then calling back (success)  run_id=%s", args.delay, run_id)
     await asyncio.sleep(args.delay)
 
-    # Shape matches the FE-06 contract:
-    #   - detections (not bounding_boxes)
-    #   - bbox uses {x1,y1,x2,y2} (not {x,y,w,h})
-    #   - per-detection confidence and label
-    #   - top-level metadata: model_version, inference_time_ms,
-    #     image_width, image_height (used to scale bboxes to displayed pixels)
-    #   - labels MUST be one of the 7 VinDr-SpineXR strings; anything else
-    #     falls back to a literal display in the FE.
+    # Top-level fields per Modal contract (NOT wrapped in result_json).
+    # Labels must be one of the 7 VinDr-SpineXR classes; label_vn/label_fr/vertebra
+    # are optional and may be null.
     payload = {
-        "result_json": {
-            "model_version": "yolov8m-spinexr-v0.1",
-            "inference_time_ms": args.delay * 1000 + 240,
-            "image_width": 512,
-            "image_height": 768,
-            "detections": [
-                {
-                    "label": "Disc space narrowing",
-                    "confidence": 0.92,
-                    "bbox": {"x1": 180, "y1": 280, "x2": 320, "y2": 330},
-                },
-                {
-                    "label": "Disc space narrowing",
-                    "confidence": 0.84,
-                    "bbox": {"x1": 178, "y1": 360, "x2": 322, "y2": 408},
-                },
-                {
-                    "label": "Osteophytes",
-                    "confidence": 0.61,
-                    "bbox": {"x1": 160, "y1": 220, "x2": 200, "y2": 268},
-                },
-                {
-                    "label": "Spondylolysthesis",
-                    "confidence": 0.43,
-                    "bbox": {"x1": 190, "y1": 440, "x2": 330, "y2": 510},
-                },
-            ],
-        }
+        "model_version": "yolo11s-p2-2026-05-18",
+        "inference_time_ms": float(args.delay * 1000 + 240),
+        "image_width": 512,
+        "image_height": 768,
+        "detections": [
+            {
+                "label": "Disc space narrowing",
+                "label_vn": "Hẹp khoang đĩa đệm",
+                "label_fr": "Pincement discal",
+                "confidence": 0.92,
+                "bbox": {"x1": 180, "y1": 280, "x2": 320, "y2": 330},
+                "vertebra": "Lumbar",
+            },
+            {
+                "label": "Disc space narrowing",
+                "label_vn": "Hẹp khoang đĩa đệm",
+                "label_fr": "Pincement discal",
+                "confidence": 0.84,
+                "bbox": {"x1": 178, "y1": 360, "x2": 322, "y2": 408},
+                "vertebra": "Lumbar",
+            },
+            {
+                "label": "Osteophytes",
+                "label_vn": "Gai xương cột sống",
+                "label_fr": "Ostéophytes",
+                "confidence": 0.61,
+                "bbox": {"x1": 160, "y1": 220, "x2": 200, "y2": 268},
+                "vertebra": "Thoracic",
+            },
+            {
+                "label": "Spondylolysthesis",
+                "label_vn": "Trượt đốt sống",
+                "label_fr": "Spondylolisthésis",
+                "confidence": 0.43,
+                "bbox": {"x1": 190, "y1": 440, "x2": 330, "y2": 510},
+                "vertebra": None,
+            },
+        ],
     }
-    await _post_callback(run_id, callback_url, payload, token)
+    await _post_callback(run_id, callback_url, payload)
 
 
-async def _fire_fail_callback(run_id: str, callback_error_url: str, token: str) -> None:
+async def _fire_fail_callback(run_id: str, callback_error_url: str) -> None:
     log.info("Waiting %ds then calling back (fail)  run_id=%s", args.delay, run_id)
     await asyncio.sleep(args.delay)
 
     payload = {"error_message": "AI inference failed: model returned invalid output"}
-    await _post_callback(run_id, callback_error_url, payload, token)
+    await _post_callback(run_id, callback_error_url, payload)
 
 
-async def _post_callback(run_id: str, url: str, payload: dict, token: str) -> None:
+async def _post_callback(run_id: str, url: str, payload: dict) -> None:
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             r = await client.post(
                 url,
                 json=payload,
-                headers={"X-Service-Token": token},
+                headers={"Authorization": f"Bearer {CALLBACK_TOKEN}"},
             )
             log.info("Callback done  run_id=%s  →  HTTP %d", run_id, r.status_code)
     except Exception as exc:
@@ -141,11 +167,12 @@ async def _post_callback(run_id: str, url: str, payload: dict, token: str) -> No
 
 if __name__ == "__main__":
     if args.no_callback:
-        mode = "no-callback (AC5 timeout)"
+        mode = f"no-callback (AC5 timeout) — will sleep {args.delay}s then return ok"
     elif args.fail_callback:
         mode = f"fail-callback after {args.delay}s (test /fail endpoint)"
     else:
         mode = f"success-callback after {args.delay}s (AC1 async)"
     log.info("=== Fake AI service | mode: %s ===", mode)
-    log.info("Listening on :8001 — backend must point AI_SERVICE_URL=http://host.docker.internal:8001")
+    log.info("Listening on :8001 — backend must point SPINEXR_AI_URL=http://host.docker.internal:8001")
+    log.info("Service token: %s…  Callback token: %s…", SERVICE_TOKEN[:6], CALLBACK_TOKEN[:6])
     uvicorn.run(app, host="0.0.0.0", port=8001, log_level="warning")

@@ -83,7 +83,14 @@ async def trigger(
     callback_error_url = f"{callback_base_url}/v1/internal/runs/{run.id}/fail"
 
     asyncio.create_task(
-        _dispatch_and_track(run.id, upload.s3_key, callback_url, callback_error_url)
+        _dispatch_and_track(
+            run.id,
+            upload.s3_key,
+            callback_url,
+            callback_error_url,
+            upload_id=str(upload.id),
+            case_id=str(upload.case_id),
+        )
     )
     return run
 
@@ -93,13 +100,18 @@ async def _dispatch_and_track(
     s3_key: str,
     callback_url: str,
     callback_error_url: str,
+    upload_id: str = "",
+    case_id: str = "",
 ) -> None:
     """
     Background task: dispatch to the AI service without blocking the request.
     If dispatch fails, open a new session and mark the run as failed.
     Otherwise, hand off to the timeout watcher.
     """
-    ok = await dispatch_inference(run_id, s3_key, callback_url, callback_error_url)
+    ok = await dispatch_inference(
+        run_id, s3_key, callback_url, callback_error_url,
+        upload_id=upload_id, case_id=case_id,
+    )
     if not ok:
         async with AsyncSessionLocal() as db:
             try:
@@ -154,7 +166,10 @@ async def handle_complete(
     if run.status != "running":
         return run  # already marked failed by timeout watcher or dispatch failure handler
     run.status = "completed"
-    run.result_json = data.result_json
+    # Strict-validated callback payload (model_version, inference_time_ms,
+    # image_width/height, detections[…]) is dumped into the JSONB column so
+    # the existing InferenceRunOut response shape is preserved.
+    run.result_json = data.model_dump(mode="json")
     run.completed_at = datetime.now(timezone.utc)
     await db.flush()
     await audit_log(db, ACTION_INFERENCE_COMPLETE, resource_id=run.id)
@@ -283,7 +298,14 @@ async def retry(
     await db.commit()
 
     asyncio.create_task(
-        _dispatch_and_track(new_run.id, upload.s3_key, callback_url, callback_error_url)
+        _dispatch_and_track(
+            new_run.id,
+            upload.s3_key,
+            callback_url,
+            callback_error_url,
+            upload_id=str(upload.id),
+            case_id=str(upload.case_id),
+        )
     )
     return new_run
 

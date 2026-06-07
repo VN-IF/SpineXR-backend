@@ -45,6 +45,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
+from app.config import settings
 from app.db.session import get_db
 from app.models.audit_log import AuditLog
 from app.models.user import User
@@ -107,7 +108,9 @@ async def retry_run(
     run = await inference_service.get_or_404(db, run_id=run_id, user=current_user)
     upload = await upload_service.get_or_404(db, upload_id=run.upload_id)
     await case_service.get_or_404(db, case_id=upload.case_id, user=current_user)
-    callback_base_url = str(request.base_url).rstrip("/")
+    callback_base_url = (
+        settings.BACKEND_PUBLIC_URL or str(request.base_url)
+    ).rstrip("/")
     return await inference_service.retry(
         db, run=run, user=current_user, callback_base_url=callback_base_url
     )

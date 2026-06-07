@@ -40,9 +40,17 @@ class Settings(BaseSettings):
     S3_PRESIGN_EXPIRE_SECONDS: int = 900
 
     # ── AI Service ───────────────────────────────────────────────────────────
-    AI_SERVICE_URL: str = "http://localhost:8001"
-    AI_SERVICE_TOKEN: str = ""
+    SPINEXR_AI_URL: str = "http://localhost:8001"
+    BACKEND_SERVICE_TOKEN: str = ""        # backend → Modal /predict auth
+    BACKEND_CALLBACK_TOKEN: str = ""       # Modal → backend callback auth
     AI_INFERENCE_TIMEOUT_SECONDS: int = 90
+    # Canonical public base URL Modal uses to call back. Always set in any
+    # environment where Modal is the real cloud AI service (staging/prod, or
+    # local dev tunnelled via ngrok/cloudflared). Falls back to request.base_url
+    # when empty — only safe when the AI caller is on the same network as the
+    # backend (local fake_ai.py) or behind a proxy that correctly forwards
+    # Host / X-Forwarded-Proto headers.
+    BACKEND_PUBLIC_URL: str = ""
 
     # ── SMTP / Email ─────────────────────────────────────────────────────────
     SMTP_HOST: str = "localhost"
