@@ -30,12 +30,26 @@ from app.db.session import Base
 from app.main import app
 from app.models.user import User
 
-# ── Test DB URL (switches to test DB or uses SQLite) ─────────────────────────
+
+# ── Test DB URL (always points at the *_test database) ───────────────────────
 # We keep asyncpg so FK/JSONB behaviour matches production.
-# Override in CI with TEST_DATABASE_URL env var if needed.
-TEST_DATABASE_URL = settings.DATABASE_URL.replace(
-    "/spinexr", "/spinexr_test"
-) if "/spinexr" in settings.DATABASE_URL else settings.DATABASE_URL
+def _derive_test_db_url(url: str) -> str:
+    """
+    Point a DATABASE_URL at its test database by suffixing the db NAME with
+    `_test` (idempotent).
+
+    Only the trailing path segment (the database name) is rewritten. A plain
+    ``url.replace("/spinexr", "/spinexr_test")`` also matches the username in
+    ``//spinexr`` and silently rewrites it to ``spinexr_test`` — which then
+    fails auth, because CI's Postgres service only creates the ``spinexr`` role.
+    """
+    base, sep, db_name = url.rpartition("/")
+    if not sep or not db_name or db_name.endswith("_test"):
+        return url
+    return f"{base}/{db_name}_test"
+
+
+TEST_DATABASE_URL = _derive_test_db_url(settings.DATABASE_URL)
 
 
 # ── Engine (session-scoped: created once per test run) ───────────────────────
@@ -120,18 +134,14 @@ async def client(db_session: AsyncSession, doctor_user: User) -> AsyncGenerator[
     app.dependency_overrides[get_db] = _override_db
     app.dependency_overrides[get_current_active_user] = _override_user
 
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as ac:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
 
     app.dependency_overrides.clear()
 
 
 @pytest_asyncio.fixture
-async def admin_client(
-    db_session: AsyncSession, admin_user: User
-) -> AsyncGenerator[AsyncClient, None]:
+async def admin_client(db_session: AsyncSession, admin_user: User) -> AsyncGenerator[AsyncClient, None]:
     """AsyncClient authenticated as admin_user."""
 
     async def _override_db():
@@ -143,9 +153,7 @@ async def admin_client(
     app.dependency_overrides[get_db] = _override_db
     app.dependency_overrides[get_current_active_user] = _override_user
 
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as ac:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
 
     app.dependency_overrides.clear()
