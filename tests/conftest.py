@@ -7,9 +7,13 @@ Design goals:
   • Every test gets a clean DB session (nested transaction → rollback).
   • Auth is short-circuited: override get_current_active_user per client.
   • S3 and AI dispatch are monkeypatched to no-ops so tests stay offline.
-  • No test inserts users into the DB — User fixtures are in-memory objects.
+  • `client`/`admin_client` merge their User fixture into the DB (rolled back
+    at teardown like everything else) so FK-constrained writes — e.g.
+    audit_logs.user_id — resolve correctly.
 """
 
+import asyncio
+import sys
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -23,12 +27,20 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from app.api.deps import get_current_active_user, get_db
 from app.config import settings
 from app.db.session import Base
 from app.main import app
 from app.models.user import User
+
+# asyncpg does not support Windows' default ProactorEventLoop (it raises
+# "another operation is in progress" / "attached to a different loop" under
+# concurrent ASGI request handling). Must be set before any event loop is
+# created, so it runs at import time, before pytest-asyncio starts a loop.
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
 # ── Test DB URL (always points at the *_test database) ───────────────────────
@@ -53,9 +65,17 @@ TEST_DATABASE_URL = _derive_test_db_url(settings.DATABASE_URL)
 
 
 # ── Engine (session-scoped: created once per test run) ───────────────────────
+# NullPool: pytest-asyncio gives each test function its own event loop, but a
+# pooled connection is bound to whichever loop was running when it was first
+# checked out. Reusing a pooled connection across two different tests' loops
+# raises asyncpg "attached to a different loop" / "another operation is in
+# progress". NullPool opens a fresh physical connection per checkout (bound to
+# whatever loop is current at that moment), which sidesteps the mismatch —
+# the standard fix for async SQLAlchemy engines shared across pytest-asyncio
+# test functions.
 @pytest.fixture(scope="session")
 def test_engine():
-    engine = create_async_engine(TEST_DATABASE_URL, echo=False)
+    engine = create_async_engine(TEST_DATABASE_URL, echo=False, poolclass=NullPool)
     yield engine
 
 
@@ -121,9 +141,17 @@ def admin_user() -> User:
 
 
 # ── HTTP clients with auth overrides ─────────────────────────────────────────
+# The user row IS persisted (merged) into db_session here, inside the same
+# rolled-back transaction as the rest of the test. Routes that call
+# app.core.audit.log(db, ..., user_id=user.id, ...) need a real `users` row to
+# satisfy audit_logs.user_id's FK — without this, any audited write raises
+# IntegrityError deep inside audit.log()'s own try/except, which poisons the
+# transaction for the remainder of the test even though log() swallows it.
 @pytest_asyncio.fixture
 async def client(db_session: AsyncSession, doctor_user: User) -> AsyncGenerator[AsyncClient, None]:
     """AsyncClient authenticated as doctor_user."""
+    await db_session.merge(doctor_user)
+    await db_session.flush()
 
     async def _override_db():
         yield db_session
@@ -143,6 +171,8 @@ async def client(db_session: AsyncSession, doctor_user: User) -> AsyncGenerator[
 @pytest_asyncio.fixture
 async def admin_client(db_session: AsyncSession, admin_user: User) -> AsyncGenerator[AsyncClient, None]:
     """AsyncClient authenticated as admin_user."""
+    await db_session.merge(admin_user)
+    await db_session.flush()
 
     async def _override_db():
         yield db_session

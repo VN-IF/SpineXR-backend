@@ -9,7 +9,8 @@ from app.models.audit_log import AuditLog  # noqa: F401
 from app.models.case import Case  # noqa: F401
 from app.models.inference_run import InferenceRun  # noqa: F401
 from app.models.refresh_token import RefreshToken  # noqa: F401
+from app.models.trial_feedback import TrialFeedback  # noqa: F401
 from app.models.upload import Upload  # noqa: F401
 from app.models.user import User  # noqa: F401
 
-__all__ = ["User", "RefreshToken", "Case", "Upload", "InferenceRun", "AuditLog"]
+__all__ = ["User", "RefreshToken", "Case", "Upload", "InferenceRun", "AuditLog", "TrialFeedback"]

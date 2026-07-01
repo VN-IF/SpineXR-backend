@@ -66,6 +66,25 @@ class Settings(BaseSettings):
     UPLOAD_RATE_LIMIT: str = "10/hour"
     LOGIN_RATE_LIMIT: str = "10/15minute"
     PASSWORD_RESET_RATE_LIMIT: str = "5/hour"
+    TRIAL_INFER_RATE_LIMIT: str = "20/hour"
+    TRIAL_CHAT_RATE_LIMIT: str = "60/hour"
+    TRIAL_REPORT_RATE_LIMIT: str = "20/hour"
+    TRIAL_FEEDBACK_RATE_LIMIT: str = "10/hour"
+
+    # ── Trial (Phase 1) Agent service ───────────────────────────────────────────
+    # See PHASE1_BACKEND.md §4. Local dev note: fake_ai.py already binds :8001,
+    # so a local fake agent script must run on a different port and
+    # AGENT_SERVICE_URL overridden accordingly in .env.
+    AGENT_SERVICE_URL: str = "http://localhost:8001"
+    AGENT_SERVICE_TOKEN: str = ""
+    AGENT_CHAT_TIMEOUT_SECONDS: int = 60
+    AGENT_REPORT_TIMEOUT_SECONDS: int = 30
+
+    # Grace period /v1/trial/infer waits for the AI callback to resolve
+    # trial_registry AFTER dispatch_inference() already returned True. Per the
+    # Modal contract the callback fires before dispatch returns, so this only
+    # covers a race/contract-violation, not the AI's actual inference time.
+    TRIAL_SYNC_WAIT_SECONDS: float = 10.0
 
     # ── Seeding ───────────────────────────────────────────────────────────────
     # Set to true to insert sample users & cases on startup (dev only).

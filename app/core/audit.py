@@ -33,6 +33,14 @@ ACTION_USER_ROLE_UPDATE = "user.role_update"
 ACTION_USER_DEACTIVATE = "user.deactivate"
 ACTION_USER_ACTIVATE = "user.activate"
 
+# Trial (Phase 1) — see PHASE1_BACKEND.md. Metadata on these entries must
+# NEVER contain PII content, only counts/categories (BE-P1-06 AC).
+ACTION_TRIAL_INFER = "trial.infer"
+ACTION_TRIAL_CHAT = "trial.chat"
+ACTION_TRIAL_REPORT = "trial.report"
+ACTION_TRIAL_FEEDBACK = "trial.feedback"
+ACTION_DEID_INCIDENT = "deid.incident"
+
 
 async def log(
     db: AsyncSession,

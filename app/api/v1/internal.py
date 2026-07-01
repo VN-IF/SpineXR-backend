@@ -40,6 +40,7 @@ from fastapi import APIRouter, Depends, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core import trial_registry
 from app.core.exceptions import unauthorized
 from app.db.session import get_db
 from app.schemas.inference import InferenceCompleteRequest, InferenceFailRequest
@@ -73,4 +74,30 @@ async def inference_fail(
     _: None = Depends(verify_callback_token),
 ):
     await inference_service.handle_fail(db, run_id=run_id, data=body)
+    return {"ok": True}
+
+
+# ── Trial (Phase 1) callbacks — resolve in-memory registry, no DB write ────────
+# Sibling of the routes above: same Modal contract and auth, but BE-P1-03
+# forbids persisting anything, so these resolve app.core.trial_registry
+# instead of an InferenceRun row.
+
+
+@router.post("/trial/runs/{run_id}/complete", status_code=200)
+async def trial_inference_complete(
+    run_id: uuid.UUID,
+    body: InferenceCompleteRequest,
+    _: None = Depends(verify_callback_token),
+):
+    trial_registry.resolve(str(run_id), result=body.model_dump(mode="json"), error=None)
+    return {"ok": True}
+
+
+@router.post("/trial/runs/{run_id}/fail", status_code=200)
+async def trial_inference_fail(
+    run_id: uuid.UUID,
+    body: InferenceFailRequest,
+    _: None = Depends(verify_callback_token),
+):
+    trial_registry.resolve(str(run_id), result=None, error=body.error_message)
     return {"ok": True}

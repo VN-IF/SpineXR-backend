@@ -1,0 +1,128 @@
+"""
+tests/test_trial_chat_report.py
+
+Covers BE-P1-05: POST /v1/trial/chat (SSE) and POST /v1/trial/report.
+
+Contract under test:
+  • chat input is redacted BEFORE it reaches the agent (BE-P1-02 applied).
+  • the route proxies the agent's SSE bytes verbatim.
+  • language defaults to "vi"; an out-of-set value is rejected 422 before
+    ever reaching the agent (backend validates, per PHASE1_BACKEND.md §4).
+  • report failures from the agent surface as 502, not 500.
+"""
+
+from __future__ import annotations
+
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import agent_client
+from app.models.user import User
+from app.services import trial_agent_service
+
+SAMPLE_RESULT_JSON = {"model_version": "yolo11s", "detections": []}
+
+
+async def _fake_stream_chat(**kwargs):
+    yield b'event: token\ndata: {"text":"Hello"}\n\n'
+    yield b"event: done\ndata: {}\n\n"
+
+
+# ── chat ──────────────────────────────────────────────────────────────────────
+
+
+async def test_chat_redacts_message_before_forwarding(db_session: AsyncSession, doctor_user: User, monkeypatch) -> None:
+    captured = {}
+
+    async def _capturing_stream_chat(**kwargs):
+        captured.update(kwargs)
+        yield b"event: done\ndata: {}\n\n"
+
+    monkeypatch.setattr(agent_client, "stream_chat", _capturing_stream_chat)
+    await db_session.merge(doctor_user)
+    await db_session.flush()
+
+    stream = await trial_agent_service.chat(
+        db_session,
+        user=doctor_user,
+        result_json=SAMPLE_RESULT_JSON,
+        history=[],
+        message="BN Nguyễn Văn A, SĐT 0912345678",
+        language="vi",
+    )
+    async for _ in stream:
+        pass
+
+    assert "0912345678" not in captured["message"]
+    assert "[SĐT]" in captured["message"]
+
+
+async def test_chat_route_proxies_sse_bytes(client: AsyncClient, monkeypatch) -> None:
+    monkeypatch.setattr(agent_client, "stream_chat", lambda **kwargs: _fake_stream_chat(**kwargs))
+
+    resp = await client.post(
+        "/v1/trial/chat",
+        json={"result_json": SAMPLE_RESULT_JSON, "history": [], "message": "what is this?", "language": "en"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    assert b"event: token" in resp.content
+    assert b"event: done" in resp.content
+
+
+async def test_chat_route_rejects_invalid_language(client: AsyncClient) -> None:
+    resp = await client.post(
+        "/v1/trial/chat",
+        json={"result_json": SAMPLE_RESULT_JSON, "history": [], "message": "hi", "language": "de"},
+    )
+    assert resp.status_code == 422
+
+
+async def test_chat_route_defaults_language_to_vi(client: AsyncClient, monkeypatch) -> None:
+    captured = {}
+
+    async def _capturing_stream_chat(**kwargs):
+        captured.update(kwargs)
+        yield b"event: done\ndata: {}\n\n"
+
+    monkeypatch.setattr(agent_client, "stream_chat", _capturing_stream_chat)
+
+    resp = await client.post(
+        "/v1/trial/chat",
+        json={"result_json": SAMPLE_RESULT_JSON, "history": [], "message": "hi"},
+    )
+    assert resp.status_code == 200
+    assert captured["language"] == "vi"
+
+
+# ── report ────────────────────────────────────────────────────────────────────
+
+
+async def test_report_route_returns_agent_response(client: AsyncClient, monkeypatch) -> None:
+    async def _fake_generate_report(**kwargs):
+        return {"text": "Draft report", "verdict": {"severity": "low"}}
+
+    monkeypatch.setattr(agent_client, "generate_report", _fake_generate_report)
+
+    resp = await client.post(
+        "/v1/trial/report",
+        json={"result_json": SAMPLE_RESULT_JSON, "language": "fr"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json() == {"text": "Draft report", "verdict": {"severity": "low"}}
+
+
+async def test_report_route_returns_502_on_agent_failure(client: AsyncClient, monkeypatch) -> None:
+    async def _failing_generate_report(**kwargs):
+        raise agent_client.AgentServiceError("agent is down")
+
+    monkeypatch.setattr(agent_client, "generate_report", _failing_generate_report)
+
+    resp = await client.post(
+        "/v1/trial/report",
+        json={"result_json": SAMPLE_RESULT_JSON, "language": "vi"},
+    )
+
+    assert resp.status_code == 502

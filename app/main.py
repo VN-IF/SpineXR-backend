@@ -17,7 +17,7 @@ from pythonjsonlogger import jsonlogger
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
-from app.api.v1 import admin, auth, cases, inference, internal, uploads
+from app.api.v1 import admin, auth, cases, inference, internal, trial, uploads
 from app.config import settings
 from app.core.middleware import RequestLoggingMiddleware
 from app.core.ratelimit import limiter
@@ -137,6 +137,7 @@ def create_app() -> FastAPI:
     app.include_router(inference.router, prefix=prefix)
     app.include_router(internal.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)
+    app.include_router(trial.router, prefix=prefix)
 
     return app
 

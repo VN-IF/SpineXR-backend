@@ -49,6 +49,10 @@ LOGIN_LIMIT: str = settings.LOGIN_RATE_LIMIT            # default "10/15minute"
 PASSWORD_RESET_LIMIT: str = settings.PASSWORD_RESET_RATE_LIMIT  # default "5/hour"
 INVITE_LIMIT: str = "20/hour"
 INVITE_ACCEPT_LIMIT: str = "5/hour"
+TRIAL_INFER_LIMIT: str = settings.TRIAL_INFER_RATE_LIMIT
+TRIAL_CHAT_LIMIT: str = settings.TRIAL_CHAT_RATE_LIMIT
+TRIAL_REPORT_LIMIT: str = settings.TRIAL_REPORT_RATE_LIMIT
+TRIAL_FEEDBACK_LIMIT: str = settings.TRIAL_FEEDBACK_RATE_LIMIT
 
 
 def get_upload_rate_limit_key(request: Request) -> str:

@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core import inference as inference_core
 from app.core.audit import (
     ACTION_INFERENCE_ACCEPT,
     ACTION_INFERENCE_COMPLETE,
@@ -30,7 +31,6 @@ from app.core.audit import (
 )
 from app.core.audit import log as audit_log
 from app.core.exceptions import bad_request, not_found
-from app.core.inference import dispatch_inference
 from app.db.session import AsyncSessionLocal
 from app.models.inference_run import InferenceRun
 from app.models.upload import Upload
@@ -57,8 +57,7 @@ async def trigger(
     Reject if a pending/running run already exists for this upload.
     """
     existing = await db.scalar(
-        select(InferenceRun)
-        .where(
+        select(InferenceRun).where(
             InferenceRun.upload_id == upload.id,
             InferenceRun.status.in_(["pending", "running"]),
         )
@@ -107,9 +106,13 @@ async def _dispatch_and_track(
     If dispatch fails, open a new session and mark the run as failed.
     Otherwise, hand off to the timeout watcher.
     """
-    ok = await dispatch_inference(
-        run_id, s3_key, callback_url, callback_error_url,
-        upload_id=upload_id, case_id=case_id,
+    ok = await inference_core.dispatch_inference(
+        run_id,
+        s3_key,
+        callback_url,
+        callback_error_url,
+        upload_id=upload_id,
+        case_id=case_id,
     )
     if not ok:
         async with AsyncSessionLocal() as db:
@@ -261,8 +264,7 @@ async def retry(
             error_code="RUN_NOT_RETRYABLE",
         )
     existing = await db.scalar(
-        select(InferenceRun)
-        .where(
+        select(InferenceRun).where(
             InferenceRun.upload_id == run.upload_id,
             InferenceRun.status.in_(["pending", "running"]),
         )
@@ -318,9 +320,7 @@ async def list_runs(
     Return all InferenceRuns for an upload, newest first.
     """
     rows = await db.scalars(
-        select(InferenceRun)
-        .where(InferenceRun.upload_id == upload_id)
-        .order_by(InferenceRun.created_at.desc())
+        select(InferenceRun).where(InferenceRun.upload_id == upload_id).order_by(InferenceRun.created_at.desc())
     )
     return list(rows)
 
