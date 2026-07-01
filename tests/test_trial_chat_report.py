@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import agent_client
 from app.models.user import User
+from app.schemas.trial import ChatMessage
 from app.services import trial_agent_service
 
 SAMPLE_RESULT_JSON = {"model_version": "yolo11s", "detections": []}
@@ -55,6 +56,40 @@ async def test_chat_redacts_message_before_forwarding(db_session: AsyncSession, 
 
     assert "0912345678" not in captured["message"]
     assert "[SĐT]" in captured["message"]
+
+
+async def test_chat_redacts_user_history_content(db_session: AsyncSession, doctor_user: User, monkeypatch) -> None:
+    """Prior user turns (kept unredacted by the frontend) must be redacted before
+    they reach the agent — otherwise PII leaks on every multi-turn chat."""
+    captured = {}
+
+    async def _capturing_stream_chat(**kwargs):
+        captured.update(kwargs)
+        yield b"event: done\ndata: {}\n\n"
+
+    monkeypatch.setattr(agent_client, "stream_chat", _capturing_stream_chat)
+    await db_session.merge(doctor_user)
+    await db_session.flush()
+
+    stream = await trial_agent_service.chat(
+        db_session,
+        user=doctor_user,
+        result_json=SAMPLE_RESULT_JSON,
+        history=[
+            ChatMessage(role="user", content="BN Nguyễn Văn A, SĐT 0912345678"),
+            ChatMessage(role="assistant", content="Tôi đã xem, đây là mô tả."),
+        ],
+        message="câu hỏi mới",
+        language="vi",
+    )
+    async for _ in stream:
+        pass
+
+    fwd = captured["history"]
+    assert "0912345678" not in fwd[0]["content"]
+    assert "[SĐT]" in fwd[0]["content"]
+    # assistant turns are agent-generated, left untouched
+    assert fwd[1]["content"] == "Tôi đã xem, đây là mô tả."
 
 
 async def test_chat_route_proxies_sse_bytes(client: AsyncClient, monkeypatch) -> None:

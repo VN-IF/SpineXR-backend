@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
 from app.config import settings
+from app.core.exceptions import bad_request
 from app.core.ratelimit import (
     TRIAL_CHAT_LIMIT,
     TRIAL_FEEDBACK_LIMIT,
@@ -53,6 +54,11 @@ async def trial_infer(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
+    # Reject oversized uploads before pulling the whole spooled file into memory.
+    # (run_inference re-checks len(image_bytes) as a backstop for when file.size
+    # is unavailable.)
+    if file.size is not None and file.size > trial_inference_service.MAX_BYTES:
+        raise bad_request("Image exceeds the 50 MB limit.", error_code="FILE_TOO_LARGE")
     image_bytes = await file.read()
     callback_base_url = (settings.BACKEND_PUBLIC_URL or str(request.base_url)).rstrip("/")
     return await trial_inference_service.run_inference(

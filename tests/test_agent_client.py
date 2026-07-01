@@ -104,6 +104,29 @@ async def test_stream_chat_yields_error_event_on_connection_failure() -> None:
     assert b'"code": "agent_error"' in received or b'"code":"agent_error"' in received
 
 
+async def test_stream_chat_yields_error_event_on_non_2xx_status() -> None:
+    """A non-2xx agent response must NOT be proxied verbatim as SSE token data;
+    it becomes a synthesized error event instead."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"detail": "internal boom"})
+
+    transport = httpx.MockTransport(handler)
+
+    received = b""
+    async for chunk in agent_client.stream_chat(
+        result_json=SAMPLE_RESULT_JSON,
+        history=[],
+        message="hi",
+        language="vi",
+        transport=transport,
+    ):
+        received += chunk
+
+    assert received.startswith(b"event: error\n")
+    assert b"internal boom" not in received  # raw error body is not leaked as SSE tokens
+
+
 # ── generate_report ────────────────────────────────────────────────────────────
 
 

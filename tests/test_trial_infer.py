@@ -155,6 +155,51 @@ async def test_infer_returns_502_on_callback_timeout(
     mock_s3["delete_object"].assert_called_once()
 
 
+# ── Oversized upload rejected before reading ──────────────────────────────────
+
+
+async def test_infer_rejects_oversized_file_before_delegating(
+    client: AsyncClient, mock_dispatch: AsyncMock, mock_s3, monkeypatch
+) -> None:
+    from app.api.v1 import trial as trial_routes
+    from app.services import trial_inference_service as svc
+
+    monkeypatch.setattr(svc, "MAX_BYTES", 10)
+    spy = AsyncMock()
+    monkeypatch.setattr(trial_routes.trial_inference_service, "run_inference", spy)
+
+    resp = await client.post(
+        "/v1/trial/infer",
+        files={"file": ("xray.png", _clean_png_bytes(), "image/png")},
+    )
+
+    assert resp.status_code == 400
+    spy.assert_not_called()  # route rejected on file.size before reading/delegating
+
+
+# ── Registry resolves with null result (defensive) ────────────────────────────
+
+
+async def test_infer_returns_502_when_result_is_null(
+    client: AsyncClient, mock_dispatch: AsyncMock, mock_s3, monkeypatch
+) -> None:
+    from app.core import trial_registry
+
+    async def _wait_for_null(run_id, *, timeout):
+        return None, None
+
+    monkeypatch.setattr(trial_registry, "wait_for", _wait_for_null)
+    mock_dispatch.return_value = True
+
+    resp = await client.post(
+        "/v1/trial/infer",
+        files={"file": ("xray.png", _clean_png_bytes(), "image/png")},
+    )
+
+    assert resp.status_code == 502
+    mock_s3["delete_object"].assert_called_once()
+
+
 # ── Internal trial callback routes ────────────────────────────────────────────
 
 

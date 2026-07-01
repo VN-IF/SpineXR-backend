@@ -97,6 +97,9 @@ async def run_inference(
     if error is not None:
         raise bad_gateway(error, error_code="AI_INFERENCE_FAILED")
 
+    if not isinstance(result, dict):
+        raise bad_gateway("AI service returned no result.", error_code="AI_INVALID_RESPONSE")
+
     try:
         validated = InferenceCompleteRequest(**result)
     except ValidationError as exc:

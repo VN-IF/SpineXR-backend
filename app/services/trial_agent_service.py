@@ -42,16 +42,34 @@ async def chat(
     message: str,
     language: str,
 ) -> AsyncIterator[bytes]:
-    """Redact `message`, audit the attempt, and return the agent's proxied SSE stream."""
+    """Redact `message` + prior user turns, audit the attempt, and return the agent's proxied SSE stream."""
     redacted_message = redact(message)
     await audit_log(db, ACTION_TRIAL_CHAT, user_id=user.id)
 
     return agent_client.stream_chat(
         result_json=result_json,
-        history=[h.model_dump() for h in history],
+        history=_redact_history(history),
         message=redacted_message,
         language=language,
     )
+
+
+def _redact_history(history: list[ChatMessage]) -> list[dict]:
+    """
+    Redact the content of every `user` turn before it reaches the agent.
+
+    The frontend keeps history in its ORIGINAL (unredacted) form and re-sends it
+    every turn (GĐ1 is stateless — no chat history table), so without this the
+    PII redaction on `message` would be defeated on turn 2+. Assistant turns are
+    agent-generated and left untouched.
+    """
+    out: list[dict] = []
+    for item in history:
+        data = item.model_dump()
+        if data.get("role") == "user":
+            data["content"] = redact(data["content"])
+        out.append(data)
+    return out
 
 
 async def report(

@@ -86,6 +86,13 @@ async def stream_chat(
                 json=payload,
                 headers=_headers(),
             ) as response:
+                if response.status_code != 200:
+                    # Non-2xx bodies are error payloads, not SSE — don't proxy
+                    # them verbatim (the frontend would render them as tokens).
+                    await response.aread()
+                    logger.warning("Agent chat returned HTTP %s", response.status_code)
+                    yield _sse_error_event(f"Agent service returned HTTP {response.status_code}")
+                    return
                 async for chunk in response.aiter_bytes():
                     yield chunk
     except httpx.HTTPError as exc:
