@@ -15,12 +15,35 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 
-async def send_password_reset_email(to_email: str, reset_link: str) -> None:
+async def _send(to_email: str, subject: str, plain: str, html: str) -> None:
+    """Build a multipart alternative message and hand it to the SMTP server.
+
+    Transport security is driven by config: SMTP_USE_TLS for implicit TLS
+    (port 465), SMTP_STARTTLS to upgrade a plaintext connection (port 587).
+    Both default off for the MailHog dev server (plaintext :1025).
+    """
     message = MIMEMultipart("alternative")
-    message["Subject"] = "Reset your SpineXR password"
+    message["Subject"] = subject
     message["From"] = settings.EMAIL_FROM
     message["To"] = to_email
+    message.attach(MIMEText(plain, "plain"))
+    message.attach(MIMEText(html, "html"))
 
+    smtp_kwargs: dict = {
+        "hostname": settings.SMTP_HOST,
+        "port": settings.SMTP_PORT,
+        "use_tls": settings.SMTP_USE_TLS,
+        "start_tls": settings.SMTP_STARTTLS,
+    }
+    if settings.SMTP_USER:
+        smtp_kwargs["username"] = settings.SMTP_USER
+    if settings.SMTP_PASSWORD:
+        smtp_kwargs["password"] = settings.SMTP_PASSWORD
+
+    await aiosmtplib.send(message, **smtp_kwargs)
+
+
+async def send_password_reset_email(to_email: str, reset_link: str) -> None:
     plain = (
         "Hello,\n\n"
         "You requested a password reset for your SpineXR account.\n\n"
@@ -42,29 +65,11 @@ async def send_password_reset_email(to_email: str, reset_link: str) -> None:
 </body>
 </html>"""
 
-    message.attach(MIMEText(plain, "plain"))
-    message.attach(MIMEText(html, "html"))
-
-    smtp_kwargs: dict = {
-        "hostname": settings.SMTP_HOST,
-        "port": settings.SMTP_PORT,
-        "start_tls": False,
-    }
-    if settings.SMTP_USER:
-        smtp_kwargs["username"] = settings.SMTP_USER
-    if settings.SMTP_PASSWORD:
-        smtp_kwargs["password"] = settings.SMTP_PASSWORD
-
-    await aiosmtplib.send(message, **smtp_kwargs)
+    await _send(to_email, "Reset your SpineXR password", plain, html)
     logger.info("password reset email sent to %s", to_email)
 
 
 async def send_invite_email(to_email: str, full_name: str, accept_link: str) -> None:
-    message = MIMEMultipart("alternative")
-    message["Subject"] = "You're invited to SpineXR"
-    message["From"] = settings.EMAIL_FROM
-    message["To"] = to_email
-
     plain = (
         f"Hello {full_name},\n\n"
         "You have been invited to join SpineXR — a clinical decision support platform "
@@ -90,18 +95,5 @@ async def send_invite_email(to_email: str, full_name: str, accept_link: str) -> 
 </body>
 </html>"""
 
-    message.attach(MIMEText(plain, "plain"))
-    message.attach(MIMEText(html, "html"))
-
-    smtp_kwargs: dict = {
-        "hostname": settings.SMTP_HOST,
-        "port": settings.SMTP_PORT,
-        "start_tls": False,
-    }
-    if settings.SMTP_USER:
-        smtp_kwargs["username"] = settings.SMTP_USER
-    if settings.SMTP_PASSWORD:
-        smtp_kwargs["password"] = settings.SMTP_PASSWORD
-
-    await aiosmtplib.send(message, **smtp_kwargs)
+    await _send(to_email, "You're invited to SpineXR", plain, html)
     logger.info("invite email sent to %s", to_email)

@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
     EMAIL_FROM: str = "noreply@spinexr.local"
+    # Transport security. Defaults suit the MailHog dev server (plaintext :1025).
+    # Real providers need one of these on: STARTTLS for port 587, implicit TLS
+    # for port 465. Set SMTP_STARTTLS=true in staging/prod .env.
+    SMTP_STARTTLS: bool = False
+    SMTP_USE_TLS: bool = False
 
     # ── CORS ─────────────────────────────────────────────────────────────────
     FRONTEND_URL: str = "http://localhost:3000"
