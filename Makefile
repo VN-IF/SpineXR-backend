@@ -118,32 +118,36 @@ setup-seed:
 
 # ── Production / staging (docker-compose.prod.yml) ─────────────────────────────
 # These operate the IMMUTABLE prod stack and are meant to run ON THE SERVER from
-# the deploy directory (which holds docker-compose.prod.yml + .env). CI normally
-# drives deploys; these targets exist for manual ops & emergencies.
-# IMAGE_NAME / IMAGE_TAG are read from the server's .env (override IMAGE_TAG in
-# the shell to pin a specific image, e.g. `IMAGE_TAG=sha-abc1234 make prod-up`).
+# the deploy directory (which holds docker-compose.prod.yml + .env, shared with
+# the agent and frontend services — see docs/superpowers/specs/2026-07-26-vps-
+# deployment-design.md). CI normally drives deploys; these targets exist for
+# manual ops & emergencies, and are scoped to the `backend` service only —
+# agent/frontend are owned by their own repos.
+# BACKEND_IMAGE / BACKEND_IMAGE_TAG are read from the server's .env (override
+# BACKEND_IMAGE_TAG in the shell to pin a specific image, e.g.
+# `BACKEND_IMAGE_TAG=sha-abc1234 make prod-up`).
 
 PROD_COMPOSE = docker compose -f docker-compose.prod.yml
 
-## Pull the images referenced by IMAGE_NAME:IMAGE_TAG.
+## Pull the backend image referenced by BACKEND_IMAGE:BACKEND_IMAGE_TAG.
 prod-pull:
-	$(PROD_COMPOSE) pull
+	$(PROD_COMPOSE) pull backend
 
 ## Apply DB migrations using the prod image.
 prod-migrate:
 	$(PROD_COMPOSE) run --rm backend alembic upgrade head
 
-## Start (or update) the prod stack in the background.
+## Start (or update) the backend service in the background.
 prod-up:
-	$(PROD_COMPOSE) up -d
+	$(PROD_COMPOSE) up -d backend
 
-## Stop the prod stack (keeps volumes/data).
+## Stop the backend service (keeps db/agent/frontend and volumes/data).
 prod-down:
-	$(PROD_COMPOSE) down
+	$(PROD_COMPOSE) stop backend
 
-## Tail prod logs.
+## Tail backend logs.
 prod-logs:
-	$(PROD_COMPOSE) logs -f
+	$(PROD_COMPOSE) logs -f backend
 
 ## Full manual deploy: pull → migrate → up.
 prod-deploy: prod-pull prod-migrate prod-up

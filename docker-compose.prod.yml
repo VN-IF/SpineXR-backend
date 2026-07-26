@@ -1,13 +1,17 @@
 # ──────────────────────────────────────────────────────────────────────────────
-# Production / staging stack.
+# Production / staging stack — one VPS, two envs, shared edge Caddy.
 #
 # Differences from the dev docker-compose.yml:
-#   • Backend runs the IMMUTABLE image pulled from the registry (GHCR) — no
-#     source bind-mount, no --reload. The image is built & tested in CI.
+#   • backend/agent/frontend run IMMUTABLE images pulled from GHCR — no source
+#     bind-mount, no --reload. Images are built & tested in CI.
 #   • Postgres has NO host-published port (only reachable on the internal
 #     compose network) and its password comes from the environment (.env).
-#   • Caddy terminates TLS (automatic Let's Encrypt) and reverse-proxies to the
-#     backend. Only ports 80/443 are exposed to the public internet.
+#   • TLS termination is NOT here. A separate edge Caddy stack
+#     (deploy/edge/, managed by hand at /opt/spinexr/edge on the server) holds
+#     ports 80/443 and reverse-proxies to `backend`/`frontend` by their `edge`
+#     network alias (BACKEND_ALIAS/FRONTEND_ALIAS below) — this lets staging and
+#     production share one Caddy without one env's deploy touching the other's
+#     routing. `agent` and `db` are internal-only, never join `edge`.
 #
 # Usage (ON THE SERVER, from the deploy directory holding this file + .env):
 #   docker compose -f docker-compose.prod.yml pull
@@ -15,7 +19,7 @@
 #   docker compose -f docker-compose.prod.yml up -d
 #
 # All secrets/config come from a `.env` file in the same directory — NEVER
-# committed. See deploy/env.production.example for the template.
+# committed. See deploy/env.{staging,production}.example for the template.
 # ──────────────────────────────────────────────────────────────────────────────
 
 services:
@@ -30,8 +34,8 @@ services:
       POSTGRES_DB: spinexr
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    # NOTE: no `ports:` — the database is only reachable on the internal compose
-    # network, never exposed to the public internet.
+    # NOTE: no `ports:`, no `edge` network — only reachable from backend/agent
+    # on this project's default network, never exposed to the public internet.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U spinexr -d spinexr"]
       interval: 10s
@@ -41,53 +45,78 @@ services:
     deploy:
       resources:
         limits:
-          # Tune to your VPS. On a 2 GB box, lower this.
-          memory: 512M
+          memory: ${DB_MEM_LIMIT:-384M}
 
   # ── FastAPI backend ─────────────────────────────────────────────────────────
   backend:
-    # Immutable image built & pushed by CI. IMAGE_TAG is pinned to a git SHA by
-    # the deploy workflow; defaults to `latest` for manual `docker compose up`.
-    image: ${IMAGE_NAME:?IMAGE_NAME must be set in .env}:${IMAGE_TAG:-latest}
+    # Immutable image built & pushed by CI. BACKEND_IMAGE_TAG is pinned to a git
+    # SHA by the deploy workflow; defaults to `latest` for manual `docker compose up`.
+    image: ${BACKEND_IMAGE:?BACKEND_IMAGE must be set in .env}:${BACKEND_IMAGE_TAG:-latest}
     restart: unless-stopped
-    # No source mount, no --reload: the container runs the baked-in CMD
-    # (uvicorn --workers 2) from the Dockerfile.
+    # No source mount, no --reload. Worker count overrides the Dockerfile's
+    # baked-in `--workers 2` so staging can run leaner (BACKEND_WORKERS=1).
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${BACKEND_WORKERS:-2}
     environment:
       # DB host must point at the 'db' service, not localhost. The password is
       # interpolated from the same .env that Postgres uses. Use a URL-safe
       # (alphanumeric / hex) password to avoid breaking this URL.
       DATABASE_URL: postgresql+asyncpg://spinexr:${POSTGRES_PASSWORD:?}@db:5432/spinexr
+      AGENT_SERVICE_URL: http://agent:8001
     env_file:
       - .env
     expose:
-      - "8000"          # internal only — Caddy reaches it on the compose network
+      - "8000"          # internal only — edge Caddy reaches it via the `edge` network
+    networks:
+      default:
+      edge:
+        aliases:
+          - ${BACKEND_ALIAS:?BACKEND_ALIAS must be set in .env (e.g. prod-backend / staging-backend)}
     depends_on:
       db:
         condition: service_healthy
+      agent:
+        condition: service_started
     deploy:
       resources:
         limits:
           # DICOM/numpy processing can spike — tune to your VPS.
-          memory: 1024M
+          memory: ${BACKEND_MEM_LIMIT:-512M}
 
-  # ── Caddy reverse proxy (automatic HTTPS) ─────────────────────────────────────
-  caddy:
-    image: caddy:2-alpine
+  # ── LLM agent (SpineXR-agent) ─────────────────────────────────────────────────
+  agent:
+    image: ${AGENT_IMAGE:?AGENT_IMAGE must be set in .env}:${AGENT_IMAGE_TAG:-latest}
     restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    environment:
-      DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
-      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data        # persisted TLS certs — DO NOT delete this volume
-      - caddy_config:/config
-    depends_on:
-      - backend
+    env_file:
+      - .env
+    expose:
+      - "8001"          # internal only — never joins `edge`, reached by backend alone
+    deploy:
+      resources:
+        limits:
+          memory: ${AGENT_MEM_LIMIT:-256M}
+
+  # ── Next.js frontend ───────────────────────────────────────────────────────────
+  frontend:
+    # NEXT_PUBLIC_* vars are baked in at build time — this image is built once
+    # per env (not promoted staging → prod like backend/agent). See
+    # spinexr-frontend/.github/workflows/deploy.yml.
+    image: ${FRONTEND_IMAGE:?FRONTEND_IMAGE must be set in .env}:${FRONTEND_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    expose:
+      - "3000"          # internal only — edge Caddy reaches it via the `edge` network
+    networks:
+      edge:
+        aliases:
+          - ${FRONTEND_ALIAS:?FRONTEND_ALIAS must be set in .env (e.g. prod-frontend / staging-frontend)}
+    deploy:
+      resources:
+        limits:
+          memory: ${FRONTEND_MEM_LIMIT:-192M}
+
+networks:
+  default:
+  edge:
+    external: true
 
 volumes:
   postgres_data:
-  caddy_data:
-  caddy_config:

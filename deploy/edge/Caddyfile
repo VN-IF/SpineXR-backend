@@ -1,0 +1,37 @@
+# Edge Caddy — automatic HTTPS via Let's Encrypt, using nip.io (no real domain yet).
+# Routes 4 hostnames to the staging/prod app stacks by their `edge` network alias.
+# When a real domain is bought, replace the 4 hostnames below and nothing else changes.
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000;"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+204.168.200.202.nip.io {
+	encode gzip
+	reverse_proxy prod-frontend:3000
+	import security_headers
+}
+
+api.204.168.200.202.nip.io {
+	encode gzip
+	reverse_proxy prod-backend:8000
+	import security_headers
+}
+
+staging.204.168.200.202.nip.io {
+	encode gzip
+	reverse_proxy staging-frontend:3000
+	import security_headers
+}
+
+staging-api.204.168.200.202.nip.io {
+	encode gzip
+	reverse_proxy staging-backend:8000
+	import security_headers
+}

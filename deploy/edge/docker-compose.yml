@@ -1,0 +1,40 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# Edge Caddy stack — the ONLY thing on this VPS holding ports 80/443.
+#
+# Shared by both the staging and production app stacks (docker-compose.prod.yml
+# in each of /opt/spinexr/staging and /opt/spinexr/prod). Those stacks join the
+# external `edge` network with fixed aliases (prod-frontend, prod-backend,
+# staging-frontend, staging-backend) that this Caddyfile routes to.
+#
+# Managed BY HAND on the server — not touched by any repo's CI/CD, so one env's
+# deploy can never break the other env's routing. Create the network once:
+#   docker network create edge
+#
+# Usage: docker compose up -d   (from /opt/spinexr/edge)
+# ──────────────────────────────────────────────────────────────────────────────
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    networks:
+      - edge
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # persisted TLS certs — DO NOT delete this volume
+      - caddy_config:/config
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+networks:
+  edge:
+    external: true
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,66 +1,99 @@
 # Deployment Runbook
 
-Professional-but-cheap deployment for SpineXR: **one VPS per environment**
-running the immutable Docker image built by CI, behind **Caddy** (automatic
-HTTPS), with **GitHub Actions** driving build → push → deploy.
+SpineXR deploys 3 services (backend, agent, frontend — each its own repo) to
+**one shared VPS** running **both staging and production** side by side, behind
+one shared **edge Caddy** (automatic HTTPS), with **GitHub Actions** in each
+repo driving build → push → deploy. AI inference runs separately on Modal.
 
 ```
-PR ─▶ CI (pytest) ─▶ merge to main ─▶ build image :sha + :staging ─▶ deploy STAGING
-                                       tag v1.2.0 ─▶ (approval) ─▶ deploy PROD (same image)
+PR ─▶ CI ─▶ merge to main ─▶ build image :sha ─▶ deploy STAGING
+                              tag v1.2.0 ─▶ deploy PROD (same image, backend/agent)
 ```
 
-Key principle: the **image is built once** and the *same* artifact is promoted
-to production. Code never runs directly on the server.
+Key principle: for **backend and agent**, the image is built once and the
+*same* artifact is promoted to production. The **frontend** is the one
+exception — `NEXT_PUBLIC_*` vars are baked in at build time, so it is rebuilt
+per environment (see `spinexr-frontend/.github/workflows/deploy.yml`).
+
+Full design rationale: `docs/superpowers/specs/2026-07-26-vps-deployment-design.md`.
 
 ---
 
 ## 1. Server layout
 
-Each environment lives in its own directory (and ideally its own VPS):
+One VPS, two environments, one shared edge Caddy that neither env's CI touches:
 
 ```
-/opt/spinexr/staging/      /opt/spinexr/prod/
-├── docker-compose.prod.yml   (pushed by CI)
-├── Caddyfile                 (pushed by CI)
-├── backup_db.sh              (pushed by CI)
-├── .env                      (you create this once, by hand — NEVER committed)
-└── backups/                  (created by backup_db.sh)
+/opt/spinexr/
+├── edge/                        (managed by hand — see deploy/edge/)
+│   ├── docker-compose.yml
+│   └── Caddyfile                #   routes 4 hostnames to staging/prod by
+│                                 #   their `edge` network alias
+├── staging/
+│   ├── docker-compose.prod.yml  (pushed by each repo's CI)
+│   ├── backup_db.sh             (pushed by backend CI)
+│   └── .env                     (you create this once, by hand — NEVER committed)
+└── prod/                        (same layout as staging)
 ```
+
+Each of `staging/` and `prod/` runs 4 containers from the **same**
+`docker-compose.prod.yml`: `db`, `backend`, `agent`, `frontend`. Only
+`backend` and `frontend` join the external `edge` Docker network (with a fixed
+alias — `prod-backend`, `prod-frontend`, `staging-backend`, `staging-frontend`)
+so the edge Caddy can reach them; `db` and `agent` are internal-only.
 
 ## 2. One-time server bootstrap
 
-On a fresh Ubuntu VPS (e.g. Hetzner CX22, or Oracle Cloud free tier):
+On a fresh Ubuntu VPS:
 
 ```bash
 # Install Docker Engine + compose plugin
 curl -fsSL https://get.docker.com | sh
 
-# Create the deploy directory and a deploy user (optional but recommended)
-sudo mkdir -p /opt/spinexr/prod && sudo chown "$USER" /opt/spinexr/prod
-
-# Create the env file from the template in this repo, then EDIT it
-cd /opt/spinexr/prod
-# (copy deploy/env.production.example here → .env and fill in real secrets)
-chmod 600 .env
-
-# Open the firewall to web traffic + SSH only
+# Firewall: SSH + web only
 sudo ufw allow OpenSSH && sudo ufw allow 80 && sudo ufw allow 443 && sudo ufw enable
+
+# Directory layout + shared network the edge Caddy and both envs join
+sudo mkdir -p /opt/spinexr/{edge,staging,prod}
+sudo chown -R "$USER" /opt/spinexr
+docker network create edge
+
+# Edge Caddy — copy deploy/edge/{docker-compose.yml,Caddyfile} to /opt/spinexr/edge,
+# edit the Caddyfile's 4 hostnames to your VPS IP (or real domain), then:
+cd /opt/spinexr/edge && docker compose up -d
+
+# Env files — copy deploy/env.{staging,production}.example to
+# /opt/spinexr/{staging,prod}/.env and fill in real secrets (chmod 600 .env).
+# Each needs its own POSTGRES_PASSWORD, JWT_SECRET_KEY, AWS creds, Modal token,
+# AGENT_SERVICE_TOKEN + MISTRAL_API_KEY (shared secret/key with the agent
+# container in the SAME .env — see docker-compose.prod.yml's `agent` service).
+chmod 600 /opt/spinexr/staging/.env /opt/spinexr/prod/.env
 ```
 
-**DNS:** point an A record (e.g. `api.spinexr.example.com`) at the VPS IP.
-Caddy will obtain a Let's Encrypt cert automatically on first start.
+**DNS:** using **nip.io** (no domain purchased yet) needs no DNS setup —
+`<hostname>.<VPS_IP>.nip.io` resolves automatically. Caddy obtains a Let's
+Encrypt cert per hostname on first start. When a real domain is bought, only
+`deploy/edge/Caddyfile` + each `.env`'s `*_URL` vars need to change.
 
-## 3. GitHub setup (one-time)
+## 3. GitHub setup (one-time, per repo)
+
+Repeat for all 3 repos (`SpineXR-backend`, `SpineXR-agent`, `SpineXR-frontend`):
 
 1. **Settings → Environments** → create `staging` and `production`.
-   - For `production`, add **Required reviewers** so prod deploys need a click to approve.
-2. Add these **secrets to each environment** (values differ per server):
+   - For `production`, add **Required reviewers** so prod deploys need a click
+     to approve. ⚠️ On a **free** org plan with **private** repos, GitHub does
+     not offer required reviewers on environments — the only gate on
+     production is then the deliberate act of pushing a `v*` tag. Revisit if
+     the org upgrades to Team/Enterprise.
+2. Add these **secrets to each environment** (same `SSH_HOST`/`SSH_USER`/`SSH_KEY`
+   across all 3 repos — one server, one deploy user — but `DEPLOY_PATH` differs
+   by environment, not by repo):
    | Secret | Example |
    |---|---|
    | `SSH_HOST` | `203.0.113.10` |
    | `SSH_USER` | `deploy` |
    | `SSH_KEY` | contents of a private key whose public half is in the server's `~/.ssh/authorized_keys` |
-   | `DEPLOY_PATH` | `/opt/spinexr/prod` |
+   | `DEPLOY_PATH` | `/opt/spinexr/prod` (staging env → `/opt/spinexr/staging`) |
    | `SSH_PORT` | `22` (optional) |
 3. The image registry uses the built-in `GITHUB_TOKEN` — no PAT needed. The
    pushed package appears under the repo's **Packages**. If you want the server
@@ -79,18 +112,20 @@ Caddy will obtain a Let's Encrypt cert automatically on first start.
   same image that staging validated.
 - **Manual:** Actions → Deploy → Run workflow → pick environment.
 
-### Manual deploy / emergency (on the server)
+### Manual deploy / emergency (on the server, backend only)
 
 ```bash
 cd /opt/spinexr/prod
-export IMAGE_NAME=ghcr.io/your-org/spinexr-backend IMAGE_TAG=sha-abc1234
+export BACKEND_IMAGE=ghcr.io/vn-if/spinexr-backend BACKEND_IMAGE_TAG=sha-abc1234
 docker login ghcr.io -u <github-user>          # paste a token with read:packages
-docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml pull backend
 docker compose -f docker-compose.prod.yml run --rm backend alembic upgrade head
-docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml up -d backend
 ```
 
-(Or from a repo checkout: `make prod-deploy`.)
+(Or from a repo checkout: `make prod-deploy`.) Agent and frontend are deployed
+the same way from their own repos, substituting `AGENT_IMAGE*` / `FRONTEND_IMAGE*`
+and the service name.
 
 ## 5. Database backups
 
@@ -121,8 +156,8 @@ older tag:
 
 ```bash
 cd /opt/spinexr/prod
-export IMAGE_TAG=sha-<previous>      # IMAGE_NAME already in .env
-docker compose -f docker-compose.prod.yml up -d
+export BACKEND_IMAGE_TAG=sha-<previous>      # BACKEND_IMAGE already in .env
+docker compose -f docker-compose.prod.yml up -d backend
 ```
 
 ⚠️ If the bad release ran a forward migration, roll the DB back first
