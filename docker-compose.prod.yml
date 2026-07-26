@@ -74,8 +74,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      agent:
-        condition: service_started
+    # NOTE: intentionally no `depends_on: agent` — a cross-repo dependency here
+    # would make `docker compose pull/up backend` also try to pull the agent
+    # image, which backend's own GHCR token (scoped to this repo) can't read.
+    # Runtime connectivity to `agent` still works via the shared default network.
     deploy:
       resources:
         limits:
