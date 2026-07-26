@@ -1,23 +1,21 @@
 """
 tests/test_deid_detector.py
 
-Pure unit tests for app.core.deid_detector — no real OCR engine, no DB, no S3.
+Pure unit tests for app.core.deid_detector — no OCR engine, no DB, no S3.
 
-The detector is a *supervisory* check: client-side de-identification already
-ran, so a "flagged" result means something leaked.  Tests cover the two signal
-sources (residual image metadata, burned-in text via an injected OCR callable)
-plus the hard guarantees: graceful degradation when no OCR engine is available,
-resilience to garbage bytes, and — critically — that the result never carries
-the PII content it detected.
+The detector is a *supervisory* metadata check: client-side de-identification
+(manual redaction) already ran, so a "flagged" result means identifying
+information leaked through the image's METADATA (EXIF tags / PNG text chunks) —
+the one channel manual pixel-redaction cannot cover.  Tests cover the metadata
+signals, resilience to garbage bytes, and — critically — that the result never
+carries the PII content it detected.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from io import BytesIO
 
 import numpy as np
-import pytest
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
@@ -56,26 +54,17 @@ def _make_png(*, text: dict[str, str] | None = None) -> bytes:
     return buf.getvalue()
 
 
-def _fake_ocr(text: str) -> Callable[[bytes], str]:
-    return lambda _image_bytes: text
-
-
 # ── clean inputs ──────────────────────────────────────────────────────────────
 
 
 def test_clean_jpeg_is_clean() -> None:
-    res = deid_detector.detect(_make_jpeg(), ocr=_fake_ocr(""))
+    res = deid_detector.detect(_make_jpeg())
     assert res.status == "clean"
     assert res.reasons == ()
 
 
 def test_clean_png_is_clean() -> None:
-    res = deid_detector.detect(_make_png(), ocr=_fake_ocr(""))
-    assert res.status == "clean"
-
-
-def test_clean_ocr_text_stays_clean() -> None:
-    res = deid_detector.detect(_make_jpeg(), ocr=_fake_ocr("spine x-ray lumbar view"))
+    res = deid_detector.detect(_make_png())
     assert res.status == "clean"
 
 
@@ -84,51 +73,34 @@ def test_clean_ocr_text_stays_clean() -> None:
 
 def test_exif_identifying_tag_flags() -> None:
     img = _make_jpeg(exif_tags={_ARTIST: "Nguyen Van A"})
-    res = deid_detector.detect(img, ocr=_fake_ocr(""))
+    res = deid_detector.detect(img)
     assert res.status == "flagged"
     assert "metadata_identifying_tag" in res.reasons
 
 
 def test_exif_pii_pattern_flags_phone() -> None:
     img = _make_jpeg(exif_tags={_IMAGE_DESCRIPTION: "lien he 0912345678"})
-    res = deid_detector.detect(img, ocr=_fake_ocr(""))
+    res = deid_detector.detect(img)
     assert res.status == "flagged"
 
 
 def test_png_text_identifying_flags() -> None:
     img = _make_png(text={"Author": "Tran Thi B"})
-    res = deid_detector.detect(img, ocr=_fake_ocr(""))
+    res = deid_detector.detect(img)
     assert res.status == "flagged"
     assert "metadata_identifying_tag" in res.reasons
-
-
-# ── burned-in text via OCR ────────────────────────────────────────────────────
-
-
-def test_burned_in_pii_via_ocr_flags() -> None:
-    res = deid_detector.detect(_make_jpeg(), ocr=_fake_ocr("BN Nguyễn Văn A 0912345678"))
-    assert res.status == "flagged"
-    assert "burned_in_pii" in res.reasons
 
 
 # ── robustness ────────────────────────────────────────────────────────────────
 
 
-def test_ocr_unavailable_degrades_gracefully(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Default OCR backend returns "" when no Tesseract binary is installed.
-    monkeypatch.setattr(deid_detector, "_default_ocr", lambda _b: "")
-    res = deid_detector.detect(_make_jpeg())  # no ocr argument
-    assert res.status == "clean"
-
-
 def test_garbage_bytes_do_not_crash() -> None:
-    res = deid_detector.detect(b"this is not an image", ocr=_fake_ocr(""))
+    res = deid_detector.detect(b"this is not an image")
     assert res.status in {"clean", "flagged"}
 
 
 def test_reasons_never_contain_pii_content() -> None:
     img = _make_jpeg(exif_tags={_ARTIST: "Nguyen Van A"})
-    res = deid_detector.detect(img, ocr=_fake_ocr("SĐT 0912345678"))
+    res = deid_detector.detect(img)
     blob = repr(res)
     assert "Nguyen Van A" not in blob
-    assert "0912345678" not in blob

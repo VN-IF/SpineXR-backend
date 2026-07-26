@@ -67,15 +67,16 @@ spec (data flow, agent contract, non-negotiable constraints). Summary for future
   callback lands on `POST /v1/internal/trial/runs/{run_id}/complete|fail` (`app/api/v1/internal.py`,
   same callback-token auth as the persistent flow) and resolves it instead of writing to
   `inference_runs`.
-- `app/core/deid_detector.py` (BE-P1-01) is a **supervisory** check only — de-identification
-  itself is the frontend's job. A "flagged" image is discarded before it ever touches S3 or the
-  AI service, and logs a `deid.incident` audit entry (category only, never PII content). Its OCR
-  pass needs the Tesseract **binary** in the runtime image (`pytesseract` is just a wrapper) —
-  not yet added to `Dockerfile`/`docker-compose.prod.yml`; until it is, the detector silently
-  degrades to metadata-only checks (logs one warning, doesn't crash).
+- `app/core/deid_detector.py` (BE-P1-01) is a **supervisory metadata check** only —
+  de-identification itself is the frontend's job (the doctor manually redacts visible patient
+  text before upload). The detector only inspects image **metadata** (EXIF tags / PNG text
+  chunks) — the one channel manual pixel-redaction can't cover. A "flagged" image is discarded
+  before it ever touches S3 or the AI service, and logs a `deid.incident` audit entry (category
+  only, never PII content). Automatic burned-in-text OCR was **removed** on 2026-07-02 (both
+  frontend and backend dropped auto-OCR de-id); there is no Tesseract/`pytesseract` dependency.
 - `app/core/redaction.py` (BE-P1-02) redacts free text before it leaves the backend — chat
   messages before they reach the agent, feedback comments before they're stored. Also used
-  by `deid_detector` to scan image metadata/OCR text for the same PII patterns.
+  by `deid_detector` to scan image metadata for the same PII patterns.
 - `app/core/agent_client.py` (BE-P1-05) talks to the separate LLM agent service
   (`AGENT_SERVICE_URL`, default `:8001` — same default port as `scripts/fake_ai.py`; run them on
   different ports locally). Chat streaming never retries (would duplicate already-sent tokens);

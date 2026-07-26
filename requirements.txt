@@ -23,8 +23,3 @@ ruff==0.4.4
 pydicom==2.4.4
 numpy==1.26.4
 Pillow==10.3.0
-
-# For Trial (Phase 1) de-id detector — OCR of burned-in text.
-# Requires the Tesseract binary at runtime; the detector degrades to
-# metadata-only when it is absent (see app/core/deid_detector.py).
-pytesseract==0.3.10

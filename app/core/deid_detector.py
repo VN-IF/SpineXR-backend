@@ -3,37 +3,28 @@ app/core/deid_detector.py
 
 Supervisory de-identification detector for Trial (Phase 1).
 
-De-identification of X-ray images is the FRONTEND's job (client-side, before
-upload).  This module is the backend's *safety net*: it inspects an incoming
-image and reports whether residual patient-identifying information slipped
-through.  A "flagged" result means client de-id failed for this image — the
-caller must discard the image and log a `deid.incident` (never forward it).
+De-identification of X-ray images is the FRONTEND's job: the doctor manually
+redacts (draws over) any visible patient text before upload.  This module is the
+backend's *safety net* for the one thing manual pixel-redaction CANNOT cover —
+residual identifying information in the image METADATA (EXIF tags / PNG text
+chunks), which is invisible to the doctor.  A "flagged" result means such
+metadata leaked through: the caller must discard the image and log a
+`deid.incident` (never forward it).
 
-Two signal sources
-------------------
-  1. Residual metadata — EXIF tags / PNG text chunks that either are known
-     identifying fields (Artist, ImageDescription, XPAuthor, ...) or whose text
-     value matches a PII pattern (phone, email, national ID, ...).
-  2. Burned-in text — characters rendered into the pixels (a name banner, a
-     patient-ID strip).  Detected by running OCR over the image and matching the
-     extracted text against the same PII pattern set.
+Note: automatic burned-in-text OCR was removed on 2026-07-02.  De-id is now
+purely manual redaction on the frontend, so the backend no longer OCRs image
+pixels — only their metadata.
 
 Design notes
 ------------
   • Pure, synchronous, CPU-bound — like `app/core/dicom.py`.  Async callers must
     wrap `detect(...)` in `asyncio.to_thread(...)`.
-  • OCR is injected as a callable (`ocr: bytes -> str`) so tests run without a
-    Tesseract binary.  The default backend lazily imports pytesseract and
-    DEGRADES GRACEFULLY: if the binary/library is missing it returns "" and the
-    metadata check still runs.  OCR is supervisory, not the primary de-id gate.
-  • The result carries only category reasons (e.g. "burned_in_pii"), NEVER the
-    detected PII content, and this module never logs PII content.
+  • The result carries only category reasons (e.g. "metadata_pii_pattern"),
+    NEVER the detected PII content, and this module never logs PII content.
 """
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Callable
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Literal
@@ -42,14 +33,9 @@ from PIL import Image
 
 from app.core.redaction import contains_pii
 
-logger = logging.getLogger(__name__)
-
-OcrFn = Callable[[bytes], str]
-
 # ── Reason categories (safe to log / return — never contain PII content) ──────
 REASON_METADATA_TAG = "metadata_identifying_tag"
 REASON_METADATA_PII = "metadata_pii_pattern"
-REASON_BURNED_IN_PII = "burned_in_pii"
 
 # EXIF tag ids that carry person/free-text identifying info (not device specs).
 _IDENTIFYING_EXIF_TAGS: frozenset[int] = frozenset(
@@ -72,8 +58,6 @@ _IDENTIFYING_EXIF_TAGS: frozenset[int] = frozenset(
 _IDENTIFYING_INFO_KEYS: frozenset[str] = frozenset(
     {"author", "artist", "comment", "description", "title", "copyright", "owner", "name", "patient", "email", "creator"}
 )
-
-_tesseract_warned = False
 
 
 @dataclass(frozen=True)
@@ -126,55 +110,27 @@ def _scan_metadata(img: Image.Image) -> set[str]:
     return reasons
 
 
-def _default_ocr(image_bytes: bytes) -> str:
+def detect(image_bytes: bytes) -> DeidResult:
     """
-    Extract text via pytesseract. Returns "" (and warns once) if the library or
-    the Tesseract binary is unavailable, so detection degrades to metadata-only.
-    """
-    global _tesseract_warned
-    try:
-        import pytesseract  # noqa: PLC0415  (lazy: optional/heavy dependency)
-
-        with Image.open(BytesIO(image_bytes)) as img:
-            return pytesseract.image_to_string(img)
-    except Exception as exc:  # noqa: BLE001
-        if not _tesseract_warned:
-            _tesseract_warned = True
-            logger.warning("OCR unavailable, de-id detector running metadata-only: %s", type(exc).__name__)
-        return ""
-
-
-def detect(image_bytes: bytes, *, ocr: OcrFn | None = None) -> DeidResult:
-    """
-    Inspect an image for residual patient-identifying information.
+    Inspect an image's METADATA for residual patient-identifying information.
 
     Parameters
     ----------
     image_bytes : bytes
-        Raw JPEG/PNG bytes received from the frontend (already de-identified).
-    ocr : OcrFn | None
-        Optional OCR backend (`bytes -> str`). Defaults to a pytesseract-backed
-        callable that degrades to "" when no engine is installed.
+        Raw JPEG/PNG bytes received from the frontend (already de-identified
+        client-side by manual redaction).
 
     Returns
     -------
     DeidResult
-        status "flagged" if any signal fired, else "clean". `reasons` contains
-        only category strings — never the detected PII content.
+        status "flagged" if any identifying metadata signal fired, else "clean".
+        `reasons` contains only category strings — never the detected PII content.
     """
     reasons: set[str] = set()
 
     img = _open_image(image_bytes)
     if img is not None:
         reasons |= _scan_metadata(img)
-
-    ocr_fn = ocr if ocr is not None else _default_ocr
-    try:
-        text = ocr_fn(image_bytes)
-    except Exception:  # noqa: BLE001
-        text = ""
-    if text and contains_pii(text):
-        reasons.add(REASON_BURNED_IN_PII)
 
     status: Literal["clean", "flagged"] = "flagged" if reasons else "clean"
     return DeidResult(status=status, reasons=tuple(sorted(reasons)))
