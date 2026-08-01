@@ -17,7 +17,6 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import agent_client
-from app.models.user import User
 from app.schemas.trial import ChatMessage
 from app.services import trial_agent_service
 
@@ -32,7 +31,7 @@ async def _fake_stream_chat(**kwargs):
 # ── chat ──────────────────────────────────────────────────────────────────────
 
 
-async def test_chat_redacts_message_before_forwarding(db_session: AsyncSession, doctor_user: User, monkeypatch) -> None:
+async def test_chat_redacts_message_before_forwarding(db_session: AsyncSession, monkeypatch) -> None:
     captured = {}
 
     async def _capturing_stream_chat(**kwargs):
@@ -40,12 +39,9 @@ async def test_chat_redacts_message_before_forwarding(db_session: AsyncSession, 
         yield b"event: done\ndata: {}\n\n"
 
     monkeypatch.setattr(agent_client, "stream_chat", _capturing_stream_chat)
-    await db_session.merge(doctor_user)
-    await db_session.flush()
 
     stream = await trial_agent_service.chat(
         db_session,
-        user=doctor_user,
         result_json=SAMPLE_RESULT_JSON,
         history=[],
         message="BN Nguyễn Văn A, SĐT 0912345678",
@@ -58,7 +54,7 @@ async def test_chat_redacts_message_before_forwarding(db_session: AsyncSession, 
     assert "[SĐT]" in captured["message"]
 
 
-async def test_chat_redacts_user_history_content(db_session: AsyncSession, doctor_user: User, monkeypatch) -> None:
+async def test_chat_redacts_user_history_content(db_session: AsyncSession, monkeypatch) -> None:
     """Prior user turns (kept unredacted by the frontend) must be redacted before
     they reach the agent — otherwise PII leaks on every multi-turn chat."""
     captured = {}
@@ -68,12 +64,9 @@ async def test_chat_redacts_user_history_content(db_session: AsyncSession, docto
         yield b"event: done\ndata: {}\n\n"
 
     monkeypatch.setattr(agent_client, "stream_chat", _capturing_stream_chat)
-    await db_session.merge(doctor_user)
-    await db_session.flush()
 
     stream = await trial_agent_service.chat(
         db_session,
-        user=doctor_user,
         result_json=SAMPLE_RESULT_JSON,
         history=[
             ChatMessage(role="user", content="BN Nguyễn Văn A, SĐT 0912345678"),
@@ -104,6 +97,18 @@ async def test_chat_route_proxies_sse_bytes(client: AsyncClient, monkeypatch) ->
     assert resp.headers["content-type"].startswith("text/event-stream")
     assert b"event: token" in resp.content
     assert b"event: done" in resp.content
+
+
+async def test_chat_route_works_without_authentication(anon_client: AsyncClient, monkeypatch) -> None:
+    """The trial is public — chat must stream with no session at all."""
+    monkeypatch.setattr(agent_client, "stream_chat", _fake_stream_chat)
+
+    resp = await anon_client.post(
+        "/v1/trial/chat",
+        json={"result_json": SAMPLE_RESULT_JSON, "history": [], "message": "hi", "language": "vi"},
+    )
+    assert resp.status_code == 200
+    assert b"event: token" in resp.content
 
 
 async def test_chat_route_rejects_invalid_language(client: AsyncClient) -> None:

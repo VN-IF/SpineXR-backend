@@ -169,6 +169,29 @@ async def client(db_session: AsyncSession, doctor_user: User) -> AsyncGenerator[
 
 
 @pytest_asyncio.fixture
+async def anon_client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
+    """
+    AsyncClient with NO authentication at all — no user row, no dependency
+    override for get_current_active_user.
+
+    Use this for the public trial routes (/v1/trial/*), which take no
+    current_user. It's the only fixture that can prove they really are reachable
+    without a session; `client` would mask a regression because it overrides the
+    auth dependency whether or not the route actually declares it.
+    """
+
+    async def _override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_db
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        yield ac
+
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
 async def admin_client(db_session: AsyncSession, admin_user: User) -> AsyncGenerator[AsyncClient, None]:
     """AsyncClient authenticated as admin_user."""
     await db_session.merge(admin_user)

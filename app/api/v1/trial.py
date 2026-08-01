@@ -10,6 +10,12 @@ Endpoints implemented:
     POST /v1/trial/report    – BE-P1-05, draft report via the LLM agent
     POST /v1/trial/feedback  – BE-P1-04, anonymous product feedback
 
+AUTHENTICATION: none. The trial is PUBLIC — anyone can run it without an
+account (product decision 2026-07-02), so these routes take no current_user and
+audit entries are written with user_id=None. Abuse is bounded by the per-IP rate
+limits below: `get_upload_rate_limit_key` already falls back to the client IP
+when no valid Bearer token is present, so it needs no change here.
+
 Route responsibilities (do NOT put business logic here):
     1. Parse and validate request (FastAPI handles this via schemas).
     2. Call the appropriate service function.
@@ -20,7 +26,6 @@ from fastapi import APIRouter, Depends, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_active_user
 from app.config import settings
 from app.core.exceptions import bad_request
 from app.core.ratelimit import (
@@ -32,7 +37,6 @@ from app.core.ratelimit import (
     limiter,
 )
 from app.db.session import get_db
-from app.models.user import User
 from app.schemas.inference import InferenceCompleteRequest
 from app.schemas.trial import (
     TrialChatRequest,
@@ -52,7 +56,6 @@ async def trial_infer(
     request: Request,
     file: UploadFile,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
 ):
     # Reject oversized uploads before pulling the whole spooled file into memory.
     # (run_inference re-checks len(image_bytes) as a backstop for when file.size
@@ -63,7 +66,6 @@ async def trial_infer(
     callback_base_url = (settings.BACKEND_PUBLIC_URL or str(request.base_url)).rstrip("/")
     return await trial_inference_service.run_inference(
         db,
-        user=current_user,
         image_bytes=image_bytes,
         filename=file.filename or "upload",
         content_type=file.content_type or "application/octet-stream",
@@ -77,11 +79,9 @@ async def trial_chat(
     request: Request,
     body: TrialChatRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
 ):
     stream = await trial_agent_service.chat(
         db,
-        user=current_user,
         result_json=body.result_json,
         history=body.history,
         message=body.message,
@@ -96,9 +96,8 @@ async def trial_report(
     request: Request,
     body: TrialReportRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
 ):
-    return await trial_agent_service.report(db, user=current_user, result_json=body.result_json, language=body.language)
+    return await trial_agent_service.report(db, result_json=body.result_json, language=body.language)
 
 
 @router.post("/feedback", response_model=TrialFeedbackOut, status_code=status.HTTP_201_CREATED)
@@ -107,6 +106,5 @@ async def submit_trial_feedback(
     request: Request,
     body: TrialFeedbackRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
 ):
-    return await trial_feedback_service.submit_feedback(db, user=current_user, rating=body.rating, comment=body.comment)
+    return await trial_feedback_service.submit_feedback(db, rating=body.rating, comment=body.comment)

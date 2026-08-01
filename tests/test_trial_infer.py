@@ -106,6 +106,21 @@ async def test_infer_returns_result_and_touches_no_persistent_tables(
     mock_s3["delete_object"].assert_called_once()
 
 
+async def test_infer_works_without_authentication(
+    anon_client: AsyncClient, mock_dispatch: AsyncMock, mock_s3
+) -> None:
+    """The trial is public — inference must run with no session at all."""
+    mock_dispatch.side_effect = _resolve_on_dispatch()
+
+    resp = await anon_client.post(
+        "/v1/trial/infer",
+        files={"file": ("xray.png", _clean_png_bytes(), "image/png")},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["model_version"] == SAMPLE_RESULT["model_version"]
+
+
 # ── De-id detector fires ──────────────────────────────────────────────────────
 
 

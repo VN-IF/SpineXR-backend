@@ -32,6 +32,13 @@ async def test_submit_feedback_success(client: AsyncClient) -> None:
     assert "created_at" in body
 
 
+async def test_submit_feedback_works_without_authentication(anon_client: AsyncClient) -> None:
+    """The trial is public — feedback must be accepted with no session at all."""
+    resp = await anon_client.post("/v1/trial/feedback", json={"rating": 4, "comment": None})
+    assert resp.status_code == 201
+    assert resp.json()["rating"] == 4
+
+
 async def test_submit_feedback_comment_is_redacted(client: AsyncClient, db_session: AsyncSession) -> None:
     resp = await client.post(
         "/v1/trial/feedback",

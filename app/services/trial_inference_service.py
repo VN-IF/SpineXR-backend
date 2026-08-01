@@ -21,6 +21,10 @@ Flow (see PHASE1_BACKEND.md §2/§3/§6):
        blocks until Modal's callback fired, per the Modal contract — this is
        a defensive grace window, not the real inference wait).
     5. NOTHING is persisted: no Case/Upload/InferenceRun row is created.
+
+The trial is public (no login), so there is no acting user — audit entries are
+written with user_id=None and abuse is bounded by the per-IP rate limit on the
+route.
 """
 
 from __future__ import annotations
@@ -43,15 +47,12 @@ from app.schemas.inference import InferenceCompleteRequest
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from app.models.user import User
-
 MAX_BYTES = 52_428_800  # 50 MB, matches upload_service.MAX_BYTES
 
 
 async def run_inference(
     db: AsyncSession,
     *,
-    user: User,
     image_bytes: bytes,
     filename: str,
     content_type: str,
@@ -65,7 +66,6 @@ async def run_inference(
         await audit_log(
             db,
             ACTION_DEID_INCIDENT,
-            user_id=user.id,
             metadata={"reasons": list(detector_result.reasons)},
         )
         raise bad_request(
@@ -105,5 +105,5 @@ async def run_inference(
     except ValidationError as exc:
         raise bad_gateway("AI service returned an invalid response.", error_code="AI_INVALID_RESPONSE") from exc
 
-    await audit_log(db, ACTION_TRIAL_INFER, user_id=user.id, resource_id=run_id)
+    await audit_log(db, ACTION_TRIAL_INFER, resource_id=run_id)
     return validated.model_dump(mode="json")

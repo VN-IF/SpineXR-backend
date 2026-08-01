@@ -29,14 +29,12 @@ from app.core.redaction import redact
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from app.models.user import User
     from app.schemas.trial import ChatMessage
 
 
 async def chat(
     db: AsyncSession,
     *,
-    user: User,
     result_json: dict,
     history: list[ChatMessage],
     message: str,
@@ -44,7 +42,8 @@ async def chat(
 ) -> AsyncIterator[bytes]:
     """Redact `message` + prior user turns, audit the attempt, and return the agent's proxied SSE stream."""
     redacted_message = redact(message)
-    await audit_log(db, ACTION_TRIAL_CHAT, user_id=user.id)
+    # Public trial — no authenticated user, so the audit entry is anonymous.
+    await audit_log(db, ACTION_TRIAL_CHAT)
 
     return agent_client.stream_chat(
         result_json=result_json,
@@ -75,7 +74,6 @@ def _redact_history(history: list[ChatMessage]) -> list[dict]:
 async def report(
     db: AsyncSession,
     *,
-    user: User,
     result_json: dict,
     language: str,
 ) -> dict:
@@ -85,5 +83,5 @@ async def report(
     except agent_client.AgentServiceError as exc:
         raise bad_gateway(str(exc), error_code="AGENT_UNAVAILABLE") from exc
 
-    await audit_log(db, ACTION_TRIAL_REPORT, user_id=user.id)
+    await audit_log(db, ACTION_TRIAL_REPORT)
     return result
